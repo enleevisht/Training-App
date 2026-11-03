@@ -43,3 +43,12 @@
 @media(max-width:380px){.ex-log-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.nav-button{font-size:9px}}
 
 .ex-picker input[type='search']{width:100%;min-width:0;}
+
+/* v7 · Übungsabhängiges Trainingstagebuch */
+.v7-log-form{gap:14px}.log-step{border:1px solid #354959;border-radius:18px;padding:14px;background:#172332;display:flex;flex-direction:column;gap:14px}
+.log-step-head{display:flex;gap:11px;align-items:flex-start}.log-step-head>span{width:27px;height:27px;border-radius:9px;background:#314b31;display:grid;place-items:center;color:#c2f66c;font-weight:900;flex:none}.log-step-head strong{font-size:15px}
+.log-step-head .hint{margin-top:4px}.v7-log-form .ex-log-row{margin:0;background:#1a3131;gap:10px}.v7-log-form .ex-log-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.v7-log-form .ex-log-row .field{min-width:0}.v7-log-form .ex-log-row .field input,.v7-log-form .ex-log-row .field select{width:100%;min-width:0;font-size:14px}
+.v7-log-form details{border-top:1px solid #3a5057;padding-top:9px}.v7-log-form details summary{cursor:pointer;color:#b5cfde;font-size:12px;padding:6px 0}.v7-log-form details .ex-log-grid{margin:12px 0}.v7-log-form details>.field{margin-top:12px}.v7-log-form .ex-picker{margin-top:0;display:flex;flex-direction:column;align-items:stretch}.v7-log-form .ex-picker select{width:100%;min-width:0}.v7-log-form .ex-picker button{align-self:flex-start}
+.v7-log-form .ex-log-row strong{font-size:13px}.v7-log-form .legacy-summary{border-color:#8b6b4b;background:#2c2923}
+.v7-log-form .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(min-width:650px){.v7-log-form .ex-log-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}

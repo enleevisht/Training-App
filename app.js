@@ -1,4 +1,4 @@
-/* PeakPlan v6 — Kuratierte Übungsbibliothek, frei protokollierte Übungen, Offline-PWA. */
+/* PeakPlan v7 — aufgabenbezogenes Logbuch, echte Ist-Übungen als Datenquelle. */
 'use strict';
 
 const WEEKDAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
@@ -204,7 +204,8 @@ function getSessions(date){
   let result=[];
   if (spec && spec.template && TEMPLATES[spec.template]) {
     const template=TEMPLATES[spec.template];
-    const savedSession=state.logs[date]?.['weekly-'+idx]?.snapshot;
+    const savedLog=state.logs[date]?.['weekly-'+idx];
+    const savedSession=savedLog?.plannedSnapshot || savedLog?.snapshot;
     if (!(ex.hidden||[]).includes('weekly-'+idx)) { const raw=savedSession?clone(savedSession):{id:'weekly-'+idx,templateId:spec.template,title:template.name,type:template.type,time:spec.time||'18:00',duration:template.duration,description:template.description,steps:clone(template.steps),origin:'weekly'};result.push(savedSession?raw:adaptedProgram(raw,date));}
   }
   for(const entry of ex.added||[]) result.push({...clone(entry),origin:'custom'});
@@ -272,7 +273,7 @@ function toast(message){const old=document.querySelector('.toast');if(old)old.re
 
 function render(){
   const root=document.getElementById('app');
-  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v6</span></div></header>
+  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v7</span></div></header>
   ${view==='today'?renderToday():view==='calendar'?renderCalendar():view==='library'?renderLibrary():view==='progress'?renderProgress():renderSettings()}
   </div><nav class="nav"><div class="nav-inner">${navButton('today','⌂','Heute')}${navButton('calendar','▦','Kalender')}${navButton('library','▤','Übungen')}${navButton('progress','↗','Fortschritt')}${navButton('settings','⚙','Plan & Backup')}</div></nav>
   ${modal?`<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true" aria-label="Trainingsdetails">${modal}</section></div>`:''}`;
@@ -284,7 +285,7 @@ function renderToday(){
   const headline=active.length?active.map(s=>s.title).join(' + '):(completed(today).length?'Training erledigt!':'Heute regenerieren');
   const desc=active.length?active.map(s=>`${s.time} Uhr · ${s.duration} Min.`).join('  ·  '):(completed(today).length?'Gute Arbeit. Die Einheit ist in deinem Trainingstagebuch gespeichert.':'Heute ist keine aktive Einheit eingeplant. Nutze die Zeit zum Erholen oder passe deinen Kalender an.');
   const upcoming=nextDays.map(e=>`<div class="timeline-item"><div class="timeline-date">${esc(niceDate(e.date,true))} · ${esc(e.sessions[0].time)}</div><div class="timeline-title">${esc(e.sessions.map(s=>s.title).join(' + '))}</div></div>`).join('');
-  return `<section class="hero"><div class="eyebrow">HEUTE · ${esc(niceDate(today))}</div><h1>${esc(headline)}</h1><p>${esc(desc)}</p><div class="button-group"><button class="button primary" data-action="nav" data-view="calendar">Trainingskalender öffnen ↗</button>${active.length?`<button class="button" data-action="open-session" data-date="${today}" data-id="${attr(active[0].id)}">Einheit ansehen</button>`:''}</div></section>
+  return `<section class="hero"><div class="eyebrow">HEUTE · ${esc(niceDate(today))}</div><h1>${esc(headline)}</h1><p>${esc(desc)}</p><div class="button-group"><button class="button primary" data-action="nav" data-view="calendar">Trainingskalender öffnen ↗</button><button class="button" data-action="free-log" data-date="${today}">+ Freies Training</button>${active.length?`<button class="button" data-action="open-session" data-date="${today}" data-id="${attr(active[0].id)}">Einheit ansehen</button>`:''}</div></section>
   ${phaseCard(today)}
   ${coachInsight(today)}
   ${checkinPanel(today)}
@@ -299,7 +300,7 @@ function renderToday(){
 }
 function sessionCard(date,s){
   const log=getLog(date,s.id), status=log?.status;
-  const statusLabel=status==='done'?'<span class="pill lime">✓ Erledigt</span>':status==='skipped'?'<span class="pill red">Ausgefallen</span>':status==='moved'?`<span class="pill orange">Verschoben ${log.to?`→ ${esc(niceDate(log.to,true))}`:''}</span>`:'';
+  const statusLabel=status==='done'?(log.actualType&&log.actualType!==s.type?'<span class="pill orange">↪ Anders trainiert</span>':'<span class="pill lime">✓ Erledigt</span>'):status==='skipped'?'<span class="pill red">Ausgefallen</span>':status==='moved'?`<span class="pill orange">Verschoben ${log.to?`→ ${esc(niceDate(log.to,true))}`:''}</span>`:'';
   return `<article class="session-card" style="${status==='skipped'||status==='moved'?'opacity:.68;':''}"><div class="session-head"><div><div class="session-meta"><span>${esc(s.time)} Uhr · ${esc(s.duration)} min</span>${s.type!=='rest'?`<span class="meta-reminder">◷ ${esc(dateTimeLabel(reminderTime(date,s)))} Uhr</span>`:''}</div><div class="session-title">${esc(s.title)}</div></div>${badge(s.type)}</div><div class="session-desc">${esc(s.description||'Individuelle Einheit')}</div>${s.adaptive?`<div class="pills" style="margin-bottom:10px">${adaptiveTag(s)}</div>`:''}<div class="between"><div>${statusLabel||`<span class="mini">${esc((s.steps||[]).length)} Trainingsblöcke</span>`}</div><button class="button small ${status==='done'?'quiet':'primary'}" data-action="open-session" data-date="${date}" data-id="${attr(s.id)}">${status==='done'?'Details':'Programm ansehen'} →</button></div></article>`;
 }
 function renderCalendar(){
@@ -322,19 +323,19 @@ function renderCalendar(){
   ${phaseCard(selectedDate)}
   ${coachInsight(selectedDate)}
   ${checkinPanel(selectedDate)}
-  <div class="section-head"><h2>${esc(niceDate(selectedDate))}</h2><button class="button small primary" data-action="add-session" data-date="${selectedDate}">+ Einheit</button></div>
+  <div class="section-head"><h2>${esc(niceDate(selectedDate))}</h2><button class="button small primary" data-action="free-log" data-date="${selectedDate}">+ Training erfassen</button></div>
   ${chosen.map(s=>sessionCard(selectedDate,s)).join('')||'<div class="empty">Noch nichts geplant. Mit „+ Einheit“ kannst du ein Training eintragen.</div>'}
   <div class="panel" style="margin-top:12px"><div class="between"><strong style="font-size:13px">Erinnerung 1 Stunde vorher</strong><button class="button small quiet" data-action="nav" data-view="settings">Einrichten →</button></div>${reminderSummary()}<p class="hint" style="margin:8px 0 0">Apple Kalender übernimmt nach dem Import die Erinnerung auch bei geschlossener PeakPlan-App. Bei Änderungen erneut abgleichen.</p></div>`;
 }
 function renderProgress(){
   const entries=allLogs();
-  const series=[['Fingerboard · 15 mm','finger','kg'],['Weighted Pull-ups · Zusatzgewicht','pullup','kg'],['Laufen · Distanz','distance','km']];
-  return `<div class="eyebrow">DEINE TRAININGSHISTORIE</div><h1 style="font-size:29px;margin:7px 0 0">Fortschritt</h1><p class="hint" style="margin:7px 0 20px">Die Diagramme entstehen ausschließlich aus deinen tatsächlich protokollierten Trainingseinheiten. Die neue Übungsstatistik berücksichtigt auch abweichende Trainings. Es werden keine Werte erfunden.</p>
+  const series=[['Fingerkraft · standardisierter Half-Crimp 5 s','finger','kg'],['Weighted Pull-ups · 3 Wiederholungen','pullup','kg'],['Laufen · Distanz','distance','km']];
+  return `<div class="eyebrow">DEINE TRAININGSHISTORIE</div><h1 style="font-size:29px;margin:7px 0 0">Fortschritt</h1><p class="hint" style="margin:7px 0 20px">Die Diagramme entstehen ausschließlich aus deinen tatsächlich protokollierten Trainingseinheiten. Die Übungsstatistik berücksichtigt auch abweichende Trainings. Die Diagramme verwenden standardisierte Protokolle (Finger: Methode/Leiste aus den Einstellungen, Half-Crimp, 5 s; Pull-ups: 3 Wiederholungen). Abweichende Übungen bleiben im Protokoll erhalten. Es werden keine Werte erfunden.</p>
   <div class="cards"><div class="stat-card"><div class="stat-label">Einheiten gesamt</div><div class="stat-val">${entries.length}</div></div><div class="stat-card"><div class="stat-label">Letzte 7 Tage</div><div class="stat-val">${countDone(7)}</div></div></div>
-  ${series.map(([title,key,unit])=>{const points=entries.filter(e=>Number.isFinite(Number(e.log[key]))&&String(e.log[key]??'')!=='').map(e=>({date:e.date,value:Number(e.log[key])})).reverse();return `<div class="section-head"><h2>${esc(title)}</h2><span class="mini">${points.length} Messwerte</span></div><div class="panel">${points.length?svgChart(points,unit):`<div class="empty">Noch keine ${esc(unit)}-Messwerte. Beim Abschließen einer Einheit kannst du die Daten eintragen.</div>`}</div>`;}).join('')}
+  ${series.map(([title,key,unit])=>{const points=entries.filter(e=>Number.isFinite(Number(e.log[key]))&&String(e.log[key]??'')!==''&&(key!=='finger'||(e.log.fingerMode===state.settings.fingerMethod&&Number(e.log.fingerEdge)===Number(state.settings.edgeDepth)&&e.log.fingerHold===5&&e.log.fingerGrip==='half'))&&(key!=='pullup'||Number(e.log.pullupReps)===3)).map(e=>({date:e.date,value:Number(e.log[key])})).reverse();return `<div class="section-head"><h2>${esc(title)}</h2><span class="mini">${points.length} Messwerte</span></div><div class="panel">${points.length?svgChart(points,unit):`<div class="empty">Noch keine vergleichbaren Messwerte mit diesem Standardprotokoll. Andere Varianten bleiben im Übungsverlauf erhalten.</div>`}</div>`;}).join('')}
   <div class="section-head"><h2>Board-Transfer</h2></div><div class="panel"><strong>${esc(PeakCoach.boardTrend(state,dateKey(new Date())).message)}</strong><p class="hint" style="margin:8px 0 0">Bewertung nur aus protokollierten Durchstiegen und Versuchen, keine automatische Umrechnung von Schwierigkeitssystemen.</p></div>
   <div class="section-head"><h2>Dokumentierte Übungen</h2></div><div class="panel">${exerciseSummary(entries)}</div>
-  <div class="section-head"><h2>Trainingstagebuch</h2></div><div class="panel">${entries.length?entries.slice(0,30).map(e=>`<div class="log-card"><div class="between"><strong>${esc(e.log.title||'Training')}</strong><span class="mini">${esc(niceDate(e.date,true))}</span></div><div class="hint">RPE ${esc(e.log.rpe||'–')} ${e.log.finger?'· Finger '+esc(e.log.finger)+' kg':''}${e.log.pullup?' · Pull-up +'+esc(e.log.pullup)+' kg':''}${e.log.distance?' · '+esc(e.log.distance)+' km':''}</div>${e.log.notes?`<div class="hint" style="margin-top:4px">${esc(e.log.notes)}</div>`:''}</div>`).join(''):'<div class="empty">Dein Log ist noch leer. Starte mit deiner nächsten Einheit.</div>'}</div>`;
+  <div class="section-head"><h2>Trainingstagebuch</h2><button class="button small primary" data-action="free-log">+ Freies Training</button></div><div class="panel">${entries.length?entries.slice(0,30).map(e=>`<div class="log-card"><div class="between"><strong>${esc(e.log.title||'Training')}</strong><span class="mini">${esc(niceDate(e.date,true))}</span></div><div class="hint">RPE ${esc(e.log.rpe||'–')} ${e.log.finger?'· Finger '+esc(e.log.finger)+' kg':''}${e.log.pullup?' · Pull-up +'+esc(e.log.pullup)+' kg':''}${e.log.distance?' · '+esc(e.log.distance)+' km':''}</div>${e.log.notes?`<div class="hint" style="margin-top:4px">${esc(e.log.notes)}</div>`:''}</div>`).join(''):'<div class="empty">Dein Log ist noch leer. Starte mit deiner nächsten Einheit.</div>'}</div>`;
 }
 function svgChart(points,unit){
   const values=points.map(p=>p.value),min=Math.min(...values),max=Math.max(...values),span=Math.max(max-min,1);
@@ -394,33 +395,90 @@ function cleanupQuickSession(){
  for(const [day,ex] of Object.entries(state.exceptions))if(ex?.added)ex.added=ex.added.filter(x=>x.id!==pendingQuickSessionId || state.logs[day]?.[x.id]?.status==='done');
  pendingQuickSessionId=null;
 }
-function quickLogExercise(exid){
- const ex=PeakExercises.find(exid,state.customExercises);if(!ex)return;
- const date=dateKey(new Date()),customId=id();
+function quickLogExercise(exid=null, chosenDate=null){
+ const ex=exid?PeakExercises.find(exid,state.customExercises):null;
+ if(exid&&!ex)return;
+ const date=chosenDate||dateKey(new Date()),customId=id();
  const catToType={finger:'kraft',pull:'kraft',core:'kraft',power:'boulder',boulder:'boulder',technique:'boulder',prehab:'prehab',run:'run',legs:'kraft',mobility:'prehab'};
- const newSession={id:customId,title:'Freies Training · '+ex.name,type:catToType[ex.category]||'other',time:pad(new Date().getHours())+':'+pad(new Date().getMinutes()),duration:45,description:'Abweichend vom Trainingsplan selbstständig protokolliert.',steps:[[ex.name,ex.description||'Individuelle Belastung erfassen']],origin:'custom'};
+ const newSession={id:customId,title:ex?'Freies Training · '+ex.name:'Freies Training',type:ex?(catToType[ex.category]||'other'):'other',time:pad(new Date().getHours())+':'+pad(new Date().getMinutes()),duration:45,description:'Tatsächlich absolviertes Training, unabhängig vom Wochenplan.',steps:[],origin:'custom'};
  cleanupQuickSession();
  exception(date).added.push(newSession);pendingQuickSessionId=customId;
  openComplete(date,customId,exid);
 }
+function fieldInput(label,name,entry={},opts={}){
+ const value=entry[name]??'';
+ const type=opts.type||'number';
+ const attributes=type==='number'?`inputmode="decimal" min="${opts.min??0}" max="${opts.max??10000}" step="${opts.step??1}"`: `maxlength="${opts.maxlength??140}"`;
+ return `<div class="field"><label>${esc(label)}</label><input type="${type}" name="${name}" ${attributes} placeholder="${esc(opts.placeholder||'')}" value="${attr(value)}" /></div>`;
+}
+function entrySelect(name,label,options,entry={}){
+ return `<div class="field"><label>${esc(label)}</label><select name="${name}"><option value="">Nicht erfasst</option>${options.map(([val,text])=>`<option value="${attr(val)}" ${String(entry[name]??'')===String(val)?'selected':''}>${esc(text)}</option>`).join('')}</select></div>`;
+}
+const LOG_TYPES = {kraft:'Kraft',boulder:'Bouldern',run:'Laufen / Ausdauer',prehab:'Ausgleich / Mobilität',other:'Sonstiges'};
+const LIMIT_OPTIONS=[['finger','Finger / Griff'],['pull','Zugkraft'],['tension','Körperspannung / Fußdruck'],['feet','Tritttechnik'],['power','Explosivität'],['coordination','Koordination'],['tactics','Beta / Taktik']];
 function exerciseRow(ex,entry={}){
- const rowId='row-'+Math.random().toString(36).slice(2,9);
- const number=(k,placeholder,step='1',min='0')=>`<input type="number" name="${k}" inputmode="decimal" placeholder="${placeholder}" step="${step}" min="${min}" value="${attr(entry[k]??'')}" />`;
- return `<div class="ex-log-row" data-exercise-id="${attr(ex.id)}" data-row-id="${rowId}"><div class="between"><div><strong>${esc(ex.name)}</strong><div class="hint">${esc(PeakExercises.CATEGORIES[ex.category]||'Eigene Übung')} · ${esc(ex.metric||'reps')}</div></div><button class="button small quiet" type="button" data-action="remove-ex-row" aria-label="Übung entfernen">Entfernen</button></div>
- <div class="ex-log-grid"><div class="field"><label>Sätze</label>${number('sets','z. B. 4')}</div><div class="field"><label>Wdh. / Satz</label>${number('reps','3')}</div><div class="field"><label>Haltedauer · s</label>${number('holdSeconds','5')}</div><div class="field"><label>Last · kg</label>${number('loadKg','kg','0.5','-200')}</div><div class="field"><label>Leiste · mm</label>${number('edgeMm','20')}</div><div class="field"><label>RPE (1–10)</label>${number('rpe','8','1','1')}</div></div>
- <div class="field"><label>Griff / Variante / Besonderheit</label><input name="variant" maxlength="120" placeholder="Half-Crimp, Board-Winkel, Problem, …" value="${attr(entry.variant||'')}" /></div>
- <div class="field"><label>Notiz</label><input name="notes" maxlength="300" placeholder="z. B. 2 Sätze abgebrochen" value="${attr(entry.notes||'')}" /></div></div>`;
+ const isFinger=ex.category==='finger',isBoulder=ex.category==='boulder',isRun=ex.category==='run';
+ const isPull=ex.category==='pull',isPower=ex.category==='power';
+ const timed=['s','minutes'].includes(ex.metric),counter=['reps','rounds','problems','attempts'].includes(ex.metric);
+ const field=(...args)=>fieldInput(...args);
+ let contents='';
+ if(isFinger){
+   contents=`${field('Sätze','sets',entry,{placeholder:'4',max:50})}${field('Sekunden je Satz','holdSeconds',entry,{placeholder:'5',max:300})}${field('Last · kg','loadKg',entry,{step:.5,min:-200,max:400,placeholder:'55'})}${field('Leiste · mm','edgeMm',entry,{max:60,placeholder:'15'})}`+
+   `${entrySelect('fingerMode','Methode',[['nohang','No-Hang / Pickup'],['hang','Hangboard-Hang']],entry)}${entrySelect('fingerGrip','Griff',[['half','Half-Crimp'],['open','Open Hand'],['full','Full Crimp'],['drag','3-Finger Drag']],entry)}`+
+   `${entrySelect('loadBasis','Bedeutung der Last',[['total','Gehobene Gesamtlast (No-Hang)'],['added','Zusatzgewicht (Hangboard)'],['assisted','Entlastung (Hangboard)']],entry)}`;
+ }else if(isBoulder){
+   contents=`${field('Boulder / Projektname','project',entry,{type:'text',placeholder:'z. B. Flat Moon Society'})}${field('Grad','grade',entry,{type:'text',maxlength:32,placeholder:'7B+'})}`+
+   `${entrySelect('board','Board / Gelände',[['Moonboard','Moonboard'],['Kilterboard','Kilterboard'],['Wand','Hallenwand'],['Outdoor','Fels']],entry)}`+
+   `${field('Neigung · °','angle',entry,{max:70,placeholder:'40'})}${field('Versuche','attempts',entry,{max:999,placeholder:'5'})}`+
+   `${entrySelect('send','Durchstieg',[['yes','Ja'],['no','Nein']],entry)}${entrySelect('limiter','Limitierender Faktor (optional)',LIMIT_OPTIONS,entry)}`;
+ }else if(isRun){
+   contents=`${field('Distanz · km','distanceKm',entry,{step:.01,max:500,placeholder:'8,2'})}${field('Dauer · min','durationMinutes',entry,{step:.1,max:1440,placeholder:'43'})}`+
+   `${field('Ø Puls (optional)','heartRate',entry,{max:240,placeholder:'145'})}${field('Intervalle / Pace (optional)','variant',entry,{type:'text',placeholder:'5 × 3 min · 4:10/km'})}`;
+ }else{
+   contents=`${field('Sätze','sets',entry,{max:100,placeholder:'3'})}`+
+    `${counter||isPull||isPower||ex.metric==='kg'?field('Wiederholungen je Satz','reps',entry,{max:300,placeholder:'3'}):''}`+
+    `${timed?field(ex.metric==='s'?'Sekunden je Satz':'Dauer · min','holdSeconds',entry,{max:1440,placeholder:'30'}):''}`+
+    `${ex.metric==='kg'?field('Last · kg'+(ex.name==='Weighted Pull-ups'?' (Zusatzgewicht)':''),'loadKg',entry,{step:.5,min:-200,max:500,placeholder:'52'}):''}`+
+    `${ex.metric==='attempts'?field('Versuche','attempts',entry,{max:999,placeholder:'5'}):''}`;
+ }
+ const hasVariant=!isRun;
+ return `<section class="ex-log-row" data-exercise-id="${attr(ex.id)}"><div class="between"><div><strong>${esc(ex.name)}</strong><div class="hint">${esc(PeakExercises.CATEGORIES[ex.category]||'Eigene Übung')}</div></div><button class="button small quiet" type="button" data-action="remove-ex-row">Entfernen</button></div>
+ <div class="ex-log-grid">${contents}</div><details class="ex-optional" ${entry.notes||entry.rpe?'open':''}><summary>Details · RPE / Notiz (optional)</summary><div class="ex-log-grid">${field('RPE der Übung (1–10)','rpe',entry,{min:1,max:10,placeholder:'8'})}${hasVariant?field('Variante / Griffdetails','variant',entry,{type:'text',placeholder:'optional'}):''}</div>${field('Notiz','notes',entry,{type:'text',maxlength:300,placeholder:'z. B. letzter Satz schwer'})}</details></section>`;
 }
 function collectExerciseRows(form){
- return [...form.querySelectorAll('.ex-log-row')].slice(0,80).map(row=>{
-  const id=row.dataset.exerciseId,ex=PeakExercises.find(id,state.customExercises);
-  if(!ex)return null;
-  const val=(key)=>{const input=row.querySelector(`[name="${key}"]`);if(!input||input.value.trim()==='')return null;const n=Number(input.value.replace(',','.'));return Number.isFinite(n)?n:null;};
-  const entry={exerciseId:id,name:ex.name,category:ex.category,stress:ex.stress,metric:ex.metric,sets:val('sets'),reps:val('reps'),holdSeconds:val('holdSeconds'),loadKg:val('loadKg'),edgeMm:val('edgeMm'),rpe:val('rpe'),variant:row.querySelector('[name="variant"]')?.value.trim().slice(0,120)||'',notes:row.querySelector('[name="notes"]')?.value.trim().slice(0,300)||''};
-  for(const k of ['sets','reps','holdSeconds','edgeMm'])if(entry[k]!==null&&(entry[k]<0||entry[k]>10000))throw new Error('Ungültiger Umfang bei '+ex.name);
-  if(entry.rpe!==null&&(entry.rpe<1||entry.rpe>10))throw new Error('RPE muss zwischen 1 und 10 liegen.');
+ return [...form.querySelectorAll('.ex-log-row')].slice(0,100).map(row=>{
+  const id=row.dataset.exerciseId,ex=PeakExercises.find(id,state.customExercises);if(!ex)return null;
+  const raw=(key)=>row.querySelector(`[name="${key}"]`)?.value.trim()??'';
+  const num=(key)=>{const v=raw(key).replace(',','.');return v===''?null:Number(v);};
+  const entry={exerciseId:id,name:ex.name,category:ex.category,stress:ex.stress,metric:ex.metric};
+  for(const key of ['sets','reps','holdSeconds','loadKg','edgeMm','rpe','angle','attempts','distanceKm','durationMinutes','heartRate']){
+    const v=num(key);if(v!==null){const min=key==='loadKg'?-200:key==='rpe'?1:0, max={rpe:10,sets:100,reps:1000,edgeMm:60,holdSeconds:1440,distanceKm:500,durationMinutes:1440,heartRate:240,angle:90,attempts:999}[key]??10000;
+      if(!Number.isFinite(v)||v<min||v>max)throw new Error('Bitte Eingabe „'+key+'“ bei '+ex.name+' prüfen.');}
+    entry[key]=v;
+  }
+  for(const key of ['fingerMode','fingerGrip','loadBasis','board','send','limiter','variant','project','grade','notes'])entry[key]=raw(key).slice(0,key==='notes'?300:140);
   return entry;
  }).filter(Boolean);
+}
+function deriveLegacyMetrics(log){
+ // One source of truth: derive the old charts / coach fields exclusively from actual entries.
+ for(const k of ['finger','fingerMode','fingerGrip','fingerEdge','fingerHold','pullup','pullupReps','distance','minutes','board','grade','attempts','send','limiter'])delete log[k];
+ const rows=log.exerciseEntries||[];
+ for(const e of rows){
+  if(e.category==='finger'&&/No-Hang Pickup|Max Hang|Assisted One-Arm Hang/.test(e.name)&&e.loadKg!==null&&e.edgeMm!==null&&e.holdSeconds!==null&&e.fingerGrip&&e.fingerMode&&e.loadBasis){
+   const compatible=(/No-Hang Pickup/.test(e.name)&&e.fingerMode==='nohang'&&e.loadBasis==='total')||(/Max Hang|Assisted One-Arm Hang/.test(e.name)&&e.fingerMode==='hang'&&e.loadBasis==='added');
+   if(compatible&&log.finger===undefined){log.finger=e.loadKg;log.fingerMode=e.fingerMode;log.fingerGrip=e.fingerGrip;log.fingerEdge=e.edgeMm;log.fingerHold=e.holdSeconds;}
+  }
+  if(e.name==='Weighted Pull-ups'&&e.loadKg!==null&&e.reps!==null&&e.sets!==null&&log.pullup===undefined){log.pullup=e.loadKg;log.pullupReps=e.reps;}
+  if(e.category==='run'){log.distance=(log.distance||0)+(e.distanceKm||0);log.minutes=(log.minutes||0)+(e.durationMinutes||0);}
+  if(e.category==='boulder'&&e.send&&log.send===undefined){log.board=e.board;log.grade=e.grade;log.attempts=e.attempts;log.send=e.send;log.limiter=e.limiter;}
+ }
+ if(!rows.some(e=>e.category==='run')){delete log.distance;delete log.minutes;}
+}
+function entryBrief(x){
+ if(x.category==='boulder')return [x.board,x.project,x.grade,x.attempts!==null&&x.attempts!==undefined?x.attempts+' Versuche':'',x.send==='yes'?'✓ Top':x.send==='no'?'Projekt offen':''].filter(Boolean).join(' · ');
+ if(x.category==='run')return [x.distanceKm!=null?x.distanceKm+' km':'',x.durationMinutes!=null?x.durationMinutes+' min':'',x.variant].filter(Boolean).join(' · ');
+ return [x.sets!=null?x.sets+' Sätze':'',x.reps!=null?x.reps+' Wdh.':'',x.holdSeconds!=null?x.holdSeconds+' s':'',x.loadKg!=null?x.loadKg+' kg':'',x.edgeMm!=null?x.edgeMm+' mm':'',x.rpe!=null?'RPE '+x.rpe:''].filter(Boolean).join(' · ')||'Übung dokumentiert';
 }
 function exerciseSummary(entries){
  const records=entries.flatMap(e=>(e.log.exerciseEntries||[]).map(x=>({...x,date:e.date})));if(!records.length)return '<div class="empty">Noch keine einzelnen Übungen erfasst. In einer Einheit auf „Training abschließen“ tippen oder die Übungsbibliothek verwenden.</div>';
@@ -429,7 +487,7 @@ function exerciseSummary(entries){
 }
 function renderSettings(){
   return `<div class="eyebrow">TRAININGSSTEUERUNG</div><h1 style="font-size:29px;margin:7px 0 0">Plan & Einstellungen</h1><p class="hint">Du kannst jeden Wochentag und seine Uhrzeit anpassen. Änderungen wirken auf alle Tage, die nicht individuell überschrieben wurden.</p>
-  <div class="section-head"><h2>Flexibler Coach v6</h2><button class="button small quiet" data-action="open-coach" data-date="${dateKey(new Date())}">Studien ↗</button></div>
+  <div class="section-head"><h2>Flexibler Coach v7</h2><button class="button small quiet" data-action="open-coach" data-date="${dateKey(new Date())}">Studien ↗</button></div>
   ${phaseCard(dateKey(new Date()))}
   ${coachInsight(dateKey(new Date()))}
   <div class="panel"><div class="between"><div><strong>Trainingssteuerung aktiv</strong><div class="hint">Leistungsdaten, Tagesform und Zeitbudget; der Coach darf den Plan ausdrücklich beibehalten.</div></div><input style="width:auto;min-width:21px;height:23px" type="checkbox" aria-label="Adaptive Planung aktivieren" data-setting="adaptiveEnabled" ${state.settings.adaptiveEnabled?'checked':''}/></div>
@@ -459,39 +517,45 @@ function openSession(date,sid){
   const s=getById(date,sid);if(!s){toast('Einheit nicht gefunden.');return;}
   const log=getLog(date,s.id),old=log?.status==='done';
   modal=`<div class="between"><div><div class="eyebrow">${esc(niceDate(date))} · ${esc(s.time)} UHR</div><h2 style="margin:7px 0">${esc(s.title)}</h2></div>${badge(s.type)}</div><p class="modal-sub">${esc(s.duration)} Minuten · ${esc(s.description)}</p>${old?`<div class="pill lime">✓ Absolviert · RPE ${esc(log.rpe||'–')}</div>`:''}
-  ${s.adaptive?`<div class="panel adaptive-explain"><div class="pills">${adaptiveTag(s)}</div><p class="hint" style="margin:10px 0 0">${esc(s.adaptive.reasons.length?s.adaptive.reasons.join(' · '):'Plan nach Blockphase, Tagescheck und dokumentierten Einheiten.')}</p>${!s.adaptive.hasCheckin?`<button class="button small" style="margin-top:10px" data-action="open-checkin" data-date="${date}">Tagesform eintragen</button>`:''}</div>`:''}<div class="subhead">DEIN KONKRETES PROGRAMM</div>${stepList(s.steps)}
-  ${log?.exerciseEntries?.length?`<div class="panel" style="margin-top:12px"><div class="subhead" style="margin-top:0">TATSÄCHLICHE ÜBUNGEN</div>${log.exerciseEntries.map(x=>`<div class="log-card"><strong>${esc(x.name||'Übung')}</strong><div class="hint">${x.sets??'–'} Sätze · ${x.reps??'–'} Wdh. · ${x.loadKg??'–'} kg · RPE ${x.rpe??'–'}</div></div>`).join('')}</div>`:''}
+  ${s.adaptive?`<div class="panel adaptive-explain"><div class="pills">${adaptiveTag(s)}</div><p class="hint" style="margin:10px 0 0">${esc(s.adaptive.reasons.length?s.adaptive.reasons.join(' · '):'Plan nach Blockphase, Tagescheck und dokumentierten Einheiten.')}</p>${!s.adaptive.hasCheckin?`<button class="button small" style="margin-top:10px" data-action="open-checkin" data-date="${date}">Tagesform eintragen</button>`:''}</div>`:''}<div class="subhead">GEPLANTER ABLAUF</div>${stepList(s.steps)}${old&&log.actualType&&log.actualType!==s.type?`<p class="hint" style="margin:10px 0">Tatsächlich: ${esc(LOG_TYPES[log.actualType]||log.actualType)}. Der ursprünglich geplante Ablauf wurde nicht als absolviert gewertet.</p>`:''}
+  ${log?.exerciseEntries?.length?`<div class="panel" style="margin-top:12px"><div class="subhead" style="margin-top:0">TATSÄCHLICHE ÜBUNGEN</div>${log.exerciseEntries.map(x=>`<div class="log-card"><strong>${esc(x.name||'Übung')}</strong><div class="hint">${esc(entryBrief(x))}</div></div>`).join('')}</div>`:''}
   ${log?.notes?`<div class="panel" style="margin-top:12px"><div class="subhead" style="margin-top:0">DEINE NOTIZEN</div><p style="margin:0;font-size:13px">${esc(log.notes)}</p></div>`:''}
-  <div class="modal-footer">${s.type!=='rest'?`<button class="button primary" data-action="complete-session" data-date="${date}" data-id="${attr(s.id)}">${old?'Log bearbeiten':'✓ Training abschließen'}</button>`:''}<button class="button" data-action="edit-session" data-date="${date}" data-id="${attr(s.id)}">Bearbeiten</button></div>
+  <div class="modal-footer">${s.type!=='rest'?`<button class="button primary" data-action="complete-session" data-date="${date}" data-id="${attr(s.id)}">${old?'Log bearbeiten':'✓ Training protokollieren'}</button>`:''}<button class="button" data-action="edit-session" data-date="${date}" data-id="${attr(s.id)}">Bearbeiten</button></div>
   ${s.type!=='rest'?`<div class="button-group" style="margin-top:12px"><button class="button small" data-action="single-ics" data-date="${date}" data-id="${attr(s.id)}">◷ In Apple Kalender übernehmen · ${state.settings.alertMinutes} Min. vorher</button></div>`:''}
   <div class="button-group" style="margin-top:10px"><button class="button small quiet" data-action="move-session" data-date="${date}" data-id="${attr(s.id)}">↗ Verschieben</button><button class="button small quiet" data-action="skip-session" data-date="${date}" data-id="${attr(s.id)}">${log?.status==='skipped'?'Wieder aktivieren':'Ausfallen lassen'}</button><button class="button small quiet" data-action="close-modal">Schließen</button></div>`;
   render();
 }
+function planSuggestions(s){
+ const namesByTemplate={max_limit:['No-Hang Pickup, 1 Arm','Weighted Pull-ups','Moonboard Limit-Bouldern'],max_transfer:['No-Hang Pickup, 1 Arm','Moonboard Limit-Bouldern'],intervals:['Threshold Intervals'],easy_run:['Easy Run'],board_volume:['Moonboard Limit-Bouldern','Kilterboard Limit-Bouldern'],prehab:['Face Pulls','Hollow Body Hold']};
+ const names=namesByTemplate[s.templateId]||[];
+ return names.map(name=>exercises().find(x=>x.name===name)).filter(Boolean).map(x=>`<button type="button" class="button small quiet" data-action="suggest-exercise" data-id="${attr(x.id)}">+ ${esc(x.name)}</button>`).join('');
+}
 function openComplete(date,sid,preselectedExerciseId=null){
-  const s=getById(date,sid), log=getLog(date,sid)||{};if(!s)return;
-  modal=`<h2>Training protokollieren</h2><p class="modal-sub">${esc(niceDate(date))} · ${esc(s.title)}</p><form id="complete-form" data-date="${date}" data-id="${attr(sid)}"><div class="form-grid">
-  <div class="field"><label>Belastung (RPE)</label><select name="rpe">${Array.from({length:10},(_,i)=>i+1).map(n=>`<option value="${n}" ${(log.rpe||8)===n?'selected':''}>${n} / 10</option>`).join('')}</select></div>
-  <div class="field"><label>Finger ${esc(state.settings.edgeDepth)} mm · kg (Arbeitslast)</label><input type="number" inputmode="decimal" step="0.5" min="0" max="200" name="finger" placeholder="z. B. 55" value="${attr(log.finger??'')}" /></div>
-  <div class="field"><label>Pull-up Zusatzgewicht · kg</label><input type="number" inputmode="decimal" step="0.5" min="0" max="200" name="pullup" placeholder="z. B. 52" value="${attr(log.pullup??'')}" /></div>
-  <div class="field"><label>Laufdistanz · km</label><input type="number" inputmode="decimal" step="0.1" min="0" max="200" name="distance" placeholder="z. B. 8.2" value="${attr(log.distance??'')}" /></div>
-  <div class="field"><label>Laufdauer · min</label><input type="number" inputmode="decimal" step="1" min="0" max="1000" name="minutes" placeholder="z. B. 40" value="${attr(log.minutes??'')}" /></div></div>
-  <div class="subhead">STÄRKEPROTOKOLL · FÜR VERGLEICHBARE KRAFTWERTE</div><div class="form-grid">
-  <div class="field"><label>Fingertechnik</label><select name="fingerMode"><option value="">Nicht protokolliert</option><option value="nohang" ${(log.fingerMode||'')==='nohang'?'selected':''}>No-Hang / Pickup</option><option value="hang" ${(log.fingerMode||'')==='hang'?'selected':''}>Hangboard-Hang</option></select></div>
-  <div class="field"><label>Griff</label><select name="fingerGrip"><option value="">Nicht protokolliert</option><option value="half" ${log.fingerGrip==='half'?'selected':''}>Half-Crimp</option><option value="open" ${log.fingerGrip==='open'?'selected':''}>Open Hand</option></select></div>
-  <div class="field"><label>Leiste · mm</label><input name="fingerEdge" type="number" min="5" max="50" inputmode="decimal" value="${attr(log.fingerEdge??state.settings.edgeDepth)}" /></div>
-  <div class="field"><label>Haltedauer · Sekunden</label><input name="fingerHold" type="number" min="1" max="60" inputmode="decimal" value="${attr(log.fingerHold??5)}" /></div>
-  <div class="field"><label>Pull-up · Wiederholungen/Satz</label><input name="pullupReps" type="number" min="1" max="30" inputmode="numeric" value="${attr(log.pullupReps??(s.adaptive?.phase?.key==='base'?4:3))}" /></div>
-  <div class="field"><label>Fingerschmerz nach Einheit (0–10)</label><select name="fingerPain"><option value="">Nicht erfasst</option>${Array.from({length:11},(_,i)=>`<option value="${i}" ${numOrNull(log.fingerPain)===i?'selected':''}>${i}/10</option>`).join('')}</select></div></div>
-  <p class="hint" style="margin:10px 0">Für No-Hang: gehobene Gesamtlast; für Hangboard: zusätzliches Gewicht in kg. Ohne vollständiges Fingerprotokoll erfolgt keine automatische Laststeigerung.</p>
-  <div class="subhead">BOARD-TRANSFER</div><div class="form-grid"><div class="field"><label>Board</label><select name="board"><option value="">–</option>${['Moonboard','Kilterboard','Wand','Outdoor'].map(v=>`<option value="${v}" ${log.board===v?'selected':''}>${v}</option>`).join('')}</select></div><div class="field"><label>Schwierigkeit / Boulder</label><input name="grade" maxlength="65" placeholder="z. B. 7C / Projektname" value="${attr(log.grade??'')}" /></div><div class="field"><label>Versuche</label><input name="attempts" type="number" min="0" max="999" value="${attr(log.attempts??'')}"/></div><div class="field"><label>Durchstieg</label><select name="send"><option value="">Nicht erfasst</option><option value="yes" ${log.send==='yes'?'selected':''}>Ja</option><option value="no" ${log.send==='no'?'selected':''}>Nein</option></select></div></div>
-  <div class="field" style="margin-top:13px"><label>Was hat dich bei schwierigen Zügen am ehesten limitiert? (optional)</label><select name="limiter"><option value="">Nicht einschätzbar / nicht relevant</option>${[['finger','Kleine Griffe / Fingerkraft'],['pull','Zugkraft'],['tension','Körperspannung / Fußdruck'],['feet','Trittpräzision'],['power','Explosivität'],['coordination','Koordination'],['tactics','Beta / Pausengestaltung']].map(([k,v])=>`<option value="${k}" ${log.limiter===k?'selected':''}>${v}</option>`).join('')}</select><p class="hint">Subjektiver Hinweis, keine gesicherte Diagnose. Bei uneinheitlichen Angaben wird kein Defizit erzwungen.</p></div>
-  <div class="form-grid" style="margin-top:13px"><div class="field"><label>Ziel der Einheit erreicht?</label><select name="quality"><option value="">Bitte auswählen</option><option value="ziel" ${log.quality==='ziel'?'selected':''}>Ja · alle Hauptsätze/Intervalle</option><option value="teilweise" ${log.quality==='teilweise'?'selected':''}>Teilweise</option><option value="nicht" ${log.quality==='nicht'?'selected':''}>Nein</option></select></div><div class="field"><label>Schulter nach Training (0–10)</label><select name="shoulder"><option value="">Nicht erfasst</option>${Array.from({length:11},(_,i)=>`<option value="${i}" ${numOrNull(log.shoulder)===i?'selected':''}>${i} / 10</option>`).join('')}</select></div></div>  <div class="subhead">TATSÄCHLICH AUSGEFÜHRTE ÜBUNGEN · OPTIONAL</div>
-  <p class="hint">Hier kannst du beliebige Übungen erfassen, auch wenn sie nicht auf dem ursprünglichen Plan standen. Gleichartige Sätze kannst du zusammenfassen; für abweichende Lasten füge die Übung mehrfach hinzu.</p>
-  <div id="exercise-log-rows">${[...(log.exerciseEntries||[]),...(preselectedExerciseId?[{exerciseId:preselectedExerciseId}]:[])].map(x=>{const ex=PeakExercises.find(x.exerciseId,state.customExercises);return ex?exerciseRow(ex,x):'';}).join('')}</div>
-  <div class="ex-picker"><label for="exercise-picker-search">Übung aus Bibliothek hinzufügen</label><input id="exercise-picker-search" type="search" placeholder="Suche: z. B. Klimmzug, Moonboard …" autocomplete="off" /><select id="exercise-log-select"><option value="">Bitte wählen …</option>${Object.entries(PeakExercises.CATEGORIES).map(([key,label])=>`<optgroup label="${attr(label)}">${exercises().filter(x=>x.category===key).map(x=>`<option value="${attr(x.id)}">${esc(x.name)}</option>`).join('')}</optgroup>`).join('')}</select><button type="button" class="button small primary" data-action="add-exercise-row">+ Übung hinzufügen</button></div>
-  <div class="field" style="margin-top:13px"><label>Notizen, Boulderprojekte, Schmerz / Regeneration</label><textarea name="notes" placeholder="Wie lief die Einheit? Welche Boulder, welche Schwierigkeit?">${esc(log.notes||'')}</textarea></div>
-  <div class="modal-footer"><button type="submit" class="button primary">✓ Speichern</button><button type="button" class="button quiet" data-action="open-session" data-date="${date}" data-id="${attr(sid)}">Zurück</button></div></form>`;
-  render();
+ const s=getById(date,sid),log=getLog(date,sid)||{};if(!s)return;
+ const isFree=s.origin==='custom'&&!!pendingQuickSessionId&&pendingQuickSessionId===sid;
+ const prev=log.actualType||log.snapshot?.type||s.type;
+ const chosen=LOG_TYPES[prev]?prev:'other';
+ const savedRows=Array.isArray(log.exerciseEntries)?log.exerciseEntries:[];
+ const proposedRows=[...savedRows,...(preselectedExerciseId?[{exerciseId:preselectedExerciseId}]:[])];
+ modal=`<h2>${log.status==='done'?'Training bearbeiten':'Training protokollieren'}</h2><p class="modal-sub">${esc(niceDate(date))} · ${esc(s.title)}</p>
+ <form id="complete-form" data-date="${date}" data-id="${attr(sid)}" class="form-col v7-log-form">
+ <div class="log-step"><div class="log-step-head"><span>1</span><div><strong>Was hast du tatsächlich trainiert?</strong><div class="hint">Nicht der Plan, sondern die Realität zählt.</div></div></div>
+ <div class="field"><label>Art der Einheit</label><select name="actualType" id="actual-training-type">${Object.entries(LOG_TYPES).map(([k,v])=>`<option value="${k}" ${k===chosen?'selected':''}>${v}</option>`).join('')}</select></div>
+ <div class="field"><label>Name (optional)</label><input name="actualTitle" maxlength="110" value="${attr(log.actualTitle|| (isFree?'':s.title))}" placeholder="z. B. Kilterboard + No-Hangs" /></div>
+ ${s.origin!=='custom'?'<p class="hint">Weichst du vom Plan ab, wähle einfach die tatsächlich ausgeführte Trainingsart. Der geplante Ablauf bleibt zum Vergleich gespeichert.</p>':''}</div>
+ <div class="log-step"><div class="log-step-head"><span>2</span><div><strong>Übungen und Boulder hinzufügen</strong><div class="hint">Nur passende Felder pro Übung. Mehrere Projekte oder verschiedene Lasten sind möglich.</div></div></div>
+ ${s.templateId?`<div class="hint">Passend zum Plan (optional)</div><div class="button-group">${planSuggestions(s)}</div>`:''}
+ <div id="exercise-log-rows">${proposedRows.map(x=>{const ex=PeakExercises.find(x.exerciseId,state.customExercises);return ex?exerciseRow(ex,x):'';}).join('')}</div>
+ <div class="ex-picker"><label for="exercise-picker-search">Übung suchen</label><input id="exercise-picker-search" type="search" placeholder="z. B. No-Hang, Weighted Pull-ups, Moonboard …" autocomplete="off" /><select id="exercise-log-select"><option value="">Bitte wählen …</option>${exercises().map(x=>`<option value="${attr(x.id)}">${esc(x.name)} · ${esc(PeakExercises.CATEGORIES[x.category])}</option>`).join('')}</select><button class="button small primary" type="button" data-action="add-exercise-row">+ Übung hinzufügen</button></div>
+ ${savedRows.length===0&&log.status==='done'&&(log.finger!==undefined||log.pullup!==undefined||log.board)?`<div class="panel legacy-summary"><strong>Früheres Protokoll (v6)</strong><p class="hint">${log.finger!==undefined?'Finger '+esc(log.finger)+' kg · ':''}${log.pullup!==undefined?'Pull-ups +'+esc(log.pullup)+' kg · ':''}${log.grade?'Boulder '+esc(log.grade):''}<br>Diese älteren Werte bleiben erhalten, sofern du keine neuen Einzelübungen einträgst.</p></div>`:''}
+ </div>
+ <div class="log-step"><div class="log-step-head"><span>3</span><div><strong>Kurzer Abschluss</strong><div class="hint">Nur wenige Angaben; Beschwerden und Ergebnis bei Bedarf ergänzen.</div></div></div>
+ <div class="form-grid"><div class="field"><label>Gesamtbelastung · RPE</label><select name="rpe"><option value="">Nicht erfasst</option>${Array.from({length:10},(_,i)=>i+1).map(n=>`<option value="${n}" ${Number(log.rpe)===n?'selected':''}>${n} / 10</option>`).join('')}</select></div>
+ <div class="field"><label>Ziel erreicht?</label><select name="quality"><option value="">Nicht bewertet</option><option value="ziel" ${log.quality==='ziel'?'selected':''}>Ja</option><option value="teilweise" ${log.quality==='teilweise'?'selected':''}>Teilweise</option><option value="nicht" ${log.quality==='nicht'?'selected':''}>Nein</option></select></div></div>
+ <details ${log.shoulder!==null&&log.shoulder!==undefined||log.fingerPain!==null&&log.fingerPain!==undefined?'open':''}><summary>Beschwerden / Ergänzungen (optional)</summary><div class="form-grid">${entrySelect('shoulder','Schulterschmerz nach Training',Array.from({length:11},(_,i)=>[String(i),i+' / 10']),log)}${entrySelect('fingerPain','Fingerschmerz nach Training',Array.from({length:11},(_,i)=>[String(i),i+' / 10']),log)}</div></details>
+ <div class="field"><label>Kurze Notiz (optional)</label><textarea name="notes" rows="2" maxlength="2000" placeholder="Besonderheiten, neue Bestwerte, Planänderungen …">${esc(log.notes||'')}</textarea></div></div>
+ <div class="modal-footer"><button type="submit" class="button primary">✓ Training speichern</button><button type="button" class="button quiet" data-action="${isFree?'close-modal':'open-session'}" ${isFree?'':`data-date="${date}" data-id="${attr(sid)}"`}>Abbrechen</button></div></form>`;
+ render();
 }
 function openEdit(date,sid){
   const original=sid?getById(date,sid):null;
@@ -580,6 +644,11 @@ function registerActions(){
       case 'create-exercise':createExercise();break;
       case 'exercise-info':showExercise(sid);break;
       case 'exercise-quicklog':quickLogExercise(sid);break;
+      case 'free-log':quickLogExercise(null,d||dateKey(new Date()));break;
+      case 'suggest-exercise':{
+        const ex=PeakExercises.find(sid,state.customExercises),area=document.getElementById('exercise-log-rows');
+        if(ex&&area){area.insertAdjacentHTML('beforeend',exerciseRow(ex));toast(ex.name+' hinzugefügt. Werte eintragen.');}break;
+      }
       case 'add-exercise-row':{
         const sel=document.getElementById('exercise-log-select');const ex=PeakExercises.find(sel?.value,state.customExercises);
         if(!ex){toast('Bitte zuerst eine Übung auswählen.');break;}
@@ -665,11 +734,21 @@ function registerActions(){
     if(form.id==='move-form'){moveSave(date,sid,String(fd.get('target')));}
     if(form.id==='complete-form'){
       const s=getById(date,sid);if(!s)return;
-      const log={status:'done',title:s.title,snapshot:clone(s),completedAt:new Date().toISOString(),rpe:Number(fd.get('rpe')),notes:String(fd.get('notes')||'').slice(0,2000),quality:['ziel','teilweise','nicht'].includes(String(fd.get('quality')))?String(fd.get('quality')):'',shoulder:numOrNull(fd.get('shoulder')),fingerPain:numOrNull(fd.get('fingerPain')),fingerMode:String(fd.get('fingerMode')||''),fingerGrip:String(fd.get('fingerGrip')||''),fingerEdge:numOrNull(fd.get('fingerEdge')),fingerHold:numOrNull(fd.get('fingerHold')),pullupReps:numOrNull(fd.get('pullupReps')),board:String(fd.get('board')||''),grade:String(fd.get('grade')||'').slice(0,65),attempts:numOrNull(fd.get('attempts')),send:String(fd.get('send')||''),limiter:['finger','pull','tension','feet','power','coordination','tactics'].includes(String(fd.get('limiter')))?String(fd.get('limiter')):''};
-      for(const key of ['finger','pullup','distance','minutes']){const raw=String(fd.get(key)||'').trim().replace(',','.');if(raw!==''){const value=Number(raw);if(Number.isFinite(value)&&value>=0)log[key]=value;}}
-      try{log.exerciseEntries=collectExerciseRows(form);}catch(err){toast(err.message);return;}
-      (state.logs[date]||(state.logs[date]={}))[sid]=log;pendingQuickSessionId=null;modal='';updateState();toast('Training und Übungen dokumentiert.');
+      const old=getLog(date,sid)||{};
+      let entries;try{entries=collectExerciseRows(form);}catch(err){toast(err.message);return;}
+      const actualType=String(fd.get('actualType')||'other');if(!LOG_TYPES[actualType]){toast('Bitte Trainingsart auswählen.');return;}
+      if(entries.length===0&&!old.status&&String(fd.get('notes')||'').trim()===''){
+        toast('Bitte eine Übung hinzufügen oder eine kurze Beschreibung eintragen.');return;
+      }
+      const title=String(fd.get('actualTitle')||'').trim().slice(0,110)|| (s.origin==='custom'?'Freies Training':s.title);
+      const actualSnapshot={...clone(s),title,type:actualType};
+      const log={...old,status:'done',title,actualTitle:title,actualType,plannedSnapshot:clone(s),snapshot:actualSnapshot,completedAt:new Date().toISOString(),rpe:numOrNull(fd.get('rpe')),
+       notes:String(fd.get('notes')||'').slice(0,2000),quality:['ziel','teilweise','nicht'].includes(String(fd.get('quality')))?String(fd.get('quality')):'',
+       shoulder:numOrNull(fd.get('shoulder')),fingerPain:numOrNull(fd.get('fingerPain')),exerciseEntries:entries,logSchema:7};
+      if(entries.length){deriveLegacyMetrics(log);} // Keep legacy metrics only if editing an old log without new rows.
+      (state.logs[date]||(state.logs[date]={}))[sid]=log;pendingQuickSessionId=null;modal='';updateState();toast('Tatsächliches Training gespeichert.');return;
     }
+
   });
   document.addEventListener('keydown',e=>{if(e.key==='Escape'&&modal){cleanupQuickSession();modal='';render();}});
 }

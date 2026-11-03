@@ -1,4 +1,4 @@
-/* PeakPlan Coach 6.0 — lokale, transparente Entscheidungsregeln.
+/* PeakPlan Coach 7.0 — lokale, transparente Entscheidungsregeln.
  * Keine behauptete KI-Prognose. Keine medizinische Diagnostik.
  * Evidenz und Gültigkeitsgrenzen in README und UI offengelegt.
  */
@@ -70,10 +70,15 @@ function readiness(state,date,type){
  return {level,score,reasons,confidence,h,hasCheckin:Object.keys(c).length>0,shoulder,finger,heavyGrip:heavyGrip.length,hard7:h7.filter(x=>x.hardRpe>=8).length,completed7:h7.length};
 }
 function boardTrend(state,date){
- const entries=history(state,date,42).filter(x=>(x.type==='boulder'||x.log.board)&&['yes','no'].includes(x.log.send));
- const recent=entries.slice(0,4),sends=recent.filter(x=>x.log.send==='yes').length;
- const hardFailed=recent.filter(x=>x.log.send==='no'&&n(x.log.attempts,0)>=5).length;
- const message=recent.length<2?'Noch wenige dokumentierte Board-Durchstiege – zunächst saubere Vergleichswerte sammeln.':
+ const sessions=history(state,date,42);
+ const projects=sessions.flatMap(s=>{
+  const rows=(s.exercises||[]).filter(e=>e.category==='boulder'&&['yes','no'].includes(e.send));
+  if(rows.length)return rows.map(e=>({date:s.date,send:e.send,attempts:e.attempts,grade:e.grade,board:e.board}));
+  return ['yes','no'].includes(s.log.send)?[{date:s.date,send:s.log.send,attempts:s.log.attempts,grade:s.log.grade,board:s.log.board}]:[];
+ });
+ const recent=projects.slice(0,6),sends=recent.filter(x=>x.send==='yes').length;
+ const hardFailed=recent.filter(x=>x.send==='no'&&n(x.attempts,0)>=5).length;
+ const message=recent.length<3?'Noch wenige dokumentierte Projekte – zunächst saubere Vergleichswerte sammeln.':
    sends>=2?'Mehrere dokumentierte Durchstiege: bei guter Erholung gezielt ein etwas schwereres Projekt wählen.':
    hardFailed>=2?'Mehrere Projekte trotz vieler Versuche offen: Mikrozüge, Trittposition und Ruhezeiten priorisieren, statt alle Versuche zu steigern.':
    'Konstante Projektarbeit: zunächst Versuchszahl und Qualität nachvollziehbar dokumentieren.';
@@ -81,13 +86,18 @@ function boardTrend(state,date){
 }
 const LIMITERS={finger:'Kleine Griffe / Fingerbelastung',pull:'Zugkraft',tension:'Körperspannung / Fußdruck',feet:'Trittpräzision',power:'Explosivität',coordination:'Koordination',tactics:'Taktik / Pausengestaltung'};
 function diagnosis(state,date){
- const all=history(state,date,84).filter(x=>x.log.limiter && LIMITERS[x.log.limiter] && ['boulder','kraft'].includes(x.type));
- // A single session is not a diagnosis; look for reports on separate days.
- const unique=all.filter((x,i)=>all.findIndex(y=>y.date===x.date&&y.log.limiter===x.log.limiter)===i);
- const count={};for(const x of unique)count[x.log.limiter]=(count[x.log.limiter]||0)+1;
+ const observations=history(state,date,84).flatMap(x=>{
+  const projectRows=x.exercises.filter(e=>e.category==='boulder'&&LIMITERS[e.limiter]);
+  if(projectRows.length)return projectRows.map(e=>({date:x.date,limiter:e.limiter}));
+  if(['boulder','kraft'].includes(x.type)&&LIMITERS[x.log.limiter])return [{date:x.date,limiter:x.log.limiter}];
+  return [];
+ });
+ // Count each factor at most once per training day; repeated attempts aren't independent.
+ const unique=observations.filter((x,i)=>observations.findIndex(y=>y.date===x.date&&y.limiter===x.limiter)===i);
+ const count={};for(const x of unique)count[x.limiter]=(count[x.limiter]||0)+1;
  const ranked=Object.entries(count).sort((a,b)=>b[1]-a[1]);const [key,nCount]=ranked[0]||[];
  const share=nCount/Math.max(1,unique.length);
- if(!key || unique.length<5||nCount<3||share<0.6) return {key:null,confidence:'unzureichend',observations:unique.length,signal:null,reason:unique.length<5?`Erst ${unique.length} von mindestens fünf unabhängigen Protokollen mit limiterendem Faktor vorhanden.`:'Die beobachteten Limitierungen sind uneinheitlich. Kein Schwerpunktwechsel begründbar.'};
+ if(!key || unique.length<5||nCount<3||share<0.6) return {key:null,confidence:'unzureichend',observations:unique.length,signal:null,reason:unique.length<5?`Erst ${unique.length} von mindestens fünf unabhängigen Protokollen mit limitierendem Faktor vorhanden.`:'Die beobachteten Limitierungen sind uneinheitlich. Kein Schwerpunktwechsel begründbar.'};
  return {key,confidence:unique.length>=8&&nCount>=5?'mittel':'niedrig',observations:unique.length,signal:`${nCount} von ${unique.length} Meldungen: ${LIMITERS[key]}`,reason:'Wiederholt selbst berichteter limitierender Faktor; Hinweis, keine objektive Diagnose.'};
 }
 function decision(state,date,type){
@@ -271,6 +281,6 @@ function workout(base,state,date){
  b.adaptive={level,coachStrategy:plan.strategy,diagnosis:plan.diagnosis,coachMode:plan.mode,coachFocus:plan.focus,reasons:notes,progression:finger.change>0||pull.change>0,confidence:a.confidence,phase:p,hasCheckin:a.hasCheckin,info,stimulus:dayPhase,sourceIds:['climb_review','autoreg','load','dynamic_rct']};
  return b;
 }
-root.PeakCoach={VERSION:'6.0',phase,readiness,history,progression,boardTrend,diagnosis,decision,workout,SOURCES};
+root.PeakCoach={VERSION:'7.0',phase,readiness,history,progression,boardTrend,diagnosis,decision,workout,SOURCES};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.PeakCoach;
 })(typeof window!=='undefined'?window:globalThis);
