@@ -1,4 +1,4 @@
-/* PeakPlan v7 — aufgabenbezogenes Logbuch, echte Ist-Übungen als Datenquelle. */
+/* PeakPlan v8 — flexibler Outdoor-8A/8B-Coach ohne feste Wochentage. */
 'use strict';
 
 const WEEKDAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
@@ -6,13 +6,13 @@ const TYPES = {kraft:'Kraft',boulder:'Bouldern',run:'Laufen',prehab:'Prehab',res
 const KIND_COLORS = {kraft:'purple',boulder:'lime',run:'blue',prehab:'orange',rest:'',other:''};
 const TEMPLATES = {
   max_limit: {
-    name:'Maximalkraft + Limit-Bouldern', type:'kraft',duration:115,
+    name:'Finger-MAX + Limit-Bouldern 50°', type:'kraft',duration:100,
     description:'Qualität vor Volumen. Zuerst gezieltes Aufwärmen, danach Maximalkraft und kurze harte Boulder.',
     steps:[
       ['Aufwärmen','20–25 min progressiv: leichte Boulder, Schulterkontrolle und Fingeraktivierung'],
       ['Fingerboard 15 mm','4–5 × 5 s schwer; 3–4 min Satzpause; keine Wiederholung bis zum Versagen'],
       ['Weighted Pull-ups','4 × 3 Wdh., RPE 8; 3–4 min Pause – nur bei beschwerdefreier Schulter'],
-      ['Moonboard 40°','25–35 min Limit-Boulder, 3–5 hochwertige Versuche pro Problem; lange Pausen'],
+      ['50°-Heimwand','20–30 min schwere Einzelzüge für Outdoor 8A/8B; wenige hochwertige Versuche und lange Pausen'],
       ['Cool-down / Log','5–10 min; Kraftwerte, Projekte, RPE dokumentieren']
     ]
   },
@@ -29,7 +29,7 @@ const TEMPLATES = {
   },
   intervals: {
     name:'Laufintervalle',type:'run',duration:55,
-    description:'Mittwoch: Qualitätseinheit. Tempo an Tagesform und aktueller Leistungsfähigkeit ausrichten.',
+    description:'Optionale Qualitätseinheit. Nur einplanen, wenn sie den Kraft-/Boulder-Fokus nicht beeinträchtigt.',
     steps:[
       ['Einlaufen','15 min locker + 3 kurze Steigerungen'],
       ['Hauptteil','3 × 8 min zügig, RPE 7–8; 3 min lockeres Traben zwischen den Intervallen'],
@@ -37,13 +37,24 @@ const TEMPLATES = {
       ['Log','Distanz, Pace, Herzfrequenz, Gefühl und RPE notieren']
     ]
   },
+  finger_volume: {
+    name:'Finger-Volumen + Weighted Pull-ups',type:'kraft',duration:85,
+    description:'Submaximales Finger-Volumen / Kapazität und Zugkraft. Basis für langfristige Kraftentwicklung.',
+    steps:[
+      ['Aufwärmen','20 Minuten progressiv mit schmerzfreier Schulter- und Fingeraktivierung'],
+      ['Finger-Pickups / Hangboard','4–5 × 8–12 Sekunden kontrolliert bei ungefähr 70–80 % deiner vergleichbaren Maximalbelastung; 2–3 min Pause, nicht bis zum Versagen'],
+      ['Weighted Pull-ups','4 × 3–5 Wiederholungen, RPE 7–8, lange Pausen, nur bei beschwerdefreier Schulter'],
+      ['Kurzer 50°-Transfer','Optional 10–15 min saubere Züge an der Heimwand, keine Maximalversuche'],
+      ['Log','Last, Leiste, Griffart, Haltedauer und Wiederholungen protokollieren']
+    ]
+  },
   max_transfer: {
-    name:'Fingerkraft + Board-Transfer',type:'boulder',duration:105,
+    name:'50°-Limit / Power-Transfer',type:'boulder',duration:95,
     description:'Zweite hochwertige Krafteinheit mit gezieltem Transfer auf harte Boulderzüge.',
     steps:[
       ['Aufwärmen','20–25 min stufenweise auf Finger- und Schulterniveau'],
       ['Fingerkraft','4 × 5 s, 15-mm-Leiste, RPE 8–9; lange Pausen'],
-      ['Board-Limit','40 min Moonboard 2019 / Kilter 40°, 2–3 Projekte, vollständige Erholung'],
+      ['50°-Limit','35–45 min schwere Sequenzen an der Heimwand, projektähnliche Griffe und Körperpositionen; lange Pausen'],
       ['Technik-Links','15 min einzelne harte Zugfolgen verbinden, nicht auspowern'],
       ['Log','Griff, Last, Boulder/Grad, Versuche, Schultergefühl']
     ]
@@ -55,7 +66,7 @@ const TEMPLATES = {
   },
   board_volume: {
     name:'Board / Outdoor-Volumen',type:'boulder',duration:125,
-    description:'Technisch gute Boulder und gezielte Projektzeit statt ermüdendem Junk-Volumen.',
+    description:'Optionaler Outdoor- oder 50°-Wandtag mit hochwertiger Projektarbeit statt ermüdendem Junk-Volumen.',
     steps:[
       ['Aufwärmen','20 min zunehmend schwere Boulder'],
       ['Qualitätsblock','45–60 min Board oder Outdoor, 3–6 anspruchsvolle Boulder'],
@@ -65,7 +76,7 @@ const TEMPLATES = {
   },
   easy_run: {
     name:'Locker laufen',type:'run',duration:70,
-    description:'Sonntag: lockerer aerober Lauf – ohne unnötige Ermüdung für die nächste Kraftwoche.',
+    description:'Optionaler lockerer Dauerlauf ohne feste Wochentage – keine unnötige Ermüdung für Fingerkraft und Outdoor-Transfer.',
     steps:[
       ['Locker anlaufen','10 min wirklich entspannt'],
       ['Grundlagenlauf','Insgesamt ca. 10–15 km bei unterhaltungsfähigem Tempo; Distanz bei Bedarf kürzen'],
@@ -80,9 +91,9 @@ const DEFAULT_WEEK = [
   {template:'easy_run',time:'10:00'}
 ];
 
-function initialState(){return {version:1,week:structuredClone(DEFAULT_WEEK),exceptions:{},logs:{},settings:{alertMinutes:60,exportDays:90,reminderRelease:2,adaptiveEnabled:true,blockStart:dateKey(new Date()),boardChoice:'both',weakness:'tension',coachMode:'auto',fingerMethod:'nohang',edgeDepth:15,lastIcsSignature:"",lastIcsAt:"",lastIcsCount:0},checkins:{},customExercises:[],createdAt:new Date().toISOString()};}
+function initialState(){return {version:1,week:structuredClone(DEFAULT_WEEK),exceptions:{},logs:{},settings:{alertMinutes:60,exportDays:90,reminderRelease:2,adaptiveEnabled:true,blockStart:dateKey(new Date()),rollingStart:dateKey(new Date()),scheduleMode:'rolling',recoveryDays:2,trainingTime:'18:00',boardChoice:'home',weakness:'tension',coachMode:'auto',fingerMethod:'nohang',edgeDepth:12,lastIcsSignature:"",lastIcsAt:"",lastIcsCount:0},checkins:{},customExercises:[],createdAt:new Date().toISOString()};}
 /* v3: Lokaler, transparenter Adaptionsalgorithmus. Keine Cloud, keine Black-Box-Prognose. */
-const ADAPTIVE_VERSION = 5;
+const ADAPTIVE_VERSION = 8;
 function historyBefore(date,days=28){
   const start=plusDays(date,-days);
   return Object.entries(state.logs).flatMap(([d,byId])=>{
@@ -140,14 +151,14 @@ function adaptiveTag(s){
   return `<span class="pill ${cl}">${txt}</span>`;
 }
 function phaseCard(date){
-  const p=PeakCoach.phase(date,state.settings), r=PeakCoach.readiness(state,date,'kraft');
-  const done=allLogs().filter(x=>x.date>=p.start&&x.date<=date).length;
-  return `<section class="panel coach-panel"><div class="between"><div><div class="eyebrow">DEIN TRAININGSBLOCK · ZYKLUS ${p.cycle}</div><h2 style="margin:7px 0">${esc(p.name)}</h2></div><span class="pill ${p.deload?'orange':'lime'}">Woche ${p.week} / 12</span></div>
-    <div class="phase-bar"><div style="width:${Math.round(100*(p.week/12))}%"></div></div>
-    <p class="hint" style="margin:10px 0 8px">${esc(p.goal)}. ${p.deload?'Diese Woche ist eine geplante Entlastung.':'Nächste Entlastung: Woche '+p.nextDeload+'.'}</p>
-    <div class="coach-mini"><span>Protokollierte Einheiten: <strong>${done}</strong></span><span>Datenbasis: <strong>${esc(r.confidence)}</strong></span></div>
-    <button class="button small quiet" data-action="open-coach" data-date="${date}">Warum dieser Trainingsblock? ↗</button></section>`;
+ const p=PeakCoach.phase(date,state.settings,state), r=PeakCoach.readiness(state,date,'kraft');
+ return `<section class="panel coach-panel"><div class="between"><div><div class="eyebrow">LANGFRISTIGES ZIEL · OUTDOOR 8A → 8B</div><h2 style="margin:7px 0">${esc(p.name)}</h2></div><span class="pill ${p.deload?'orange':'lime'}">${p.stageDone} / ${p.stageSize} Reize</span></div>
+ <div class="phase-bar"><div style="width:${Math.round(100*(p.stageDone/p.stageSize))}%"></div></div>
+ <p class="hint" style="margin:10px 0 8px">${esc(p.goal)}. Der Trainingsblock entwickelt sich nach dokumentierten Schlüsselreizen statt Kalenderwochen. ${p.deload?'Heute einen leichteren Schlüsselreiz erwägen.':'Kein starrer Zeitraum; berufliche und familiäre Pausen verschieben den Block nicht automatisch.'}</p>
+ <div class="coach-mini"><span>Schlüsselreize im aktuellen Zyklus: <strong>${p.index} / 26</strong></span><span>Datenbasis: <strong>${esc(r.confidence)}</strong></span></div>
+ <button class="button small quiet" data-action="open-coach" data-date="${date}">Warum dieser Trainingsblock? ↗</button></section>`;
 }
+
 function coachInsight(date){
  const plan=PeakCoach.decision(state,date,'kraft');
  const names={beibehalten:'Plan beibehalten',reduzieren:'Dosis reduzieren',wiedereinstieg:'Kontrollierter Wiedereinstieg',schutz:'Belastung schützen',pause:'Heute Pause respektieren'};
@@ -156,11 +167,11 @@ function coachInsight(date){
  <button class="button small quiet" style="margin-top:12px" data-action="open-coach" data-date="${date}">Entscheidung erklären ↗</button></section>`;
 }
 function openCoach(date){
- const p=PeakCoach.phase(date,state.settings), a=PeakCoach.readiness(state,date,'kraft'),plan=PeakCoach.decision(state,date,'kraft');
- modal=`<h2>Dein Trainingscoach</h2><p class="modal-sub">Transparente Heuristik · Block ${p.cycle} · Woche ${p.week}/12</p>
- <div class="panel coach-panel"><strong>${esc(p.name)}</strong><p class="hint" style="margin:8px 0">${esc(p.goal)}. ${esc(p.emphasis)}.</p><p class="hint">Geplanter Beginn: ${esc(p.start)} · nächster 12-Wochen-Zyklus automatisch fortlaufend.</p></div>
+ const p=PeakCoach.phase(date,state.settings,state), a=PeakCoach.readiness(state,date,'kraft'),plan=PeakCoach.decision(state,date,'kraft');
+ modal=`<h2>Dein Trainingscoach</h2><p class="modal-sub">Transparente Heuristik · Zyklus ${p.cycle} · ${p.index}/26 Schlüsselreize</p>
+ <div class="panel coach-panel"><strong>${esc(p.name)}</strong><p class="hint" style="margin:8px 0">${esc(p.goal)}. ${esc(p.emphasis)}.</p><p class="hint">Flexibler Block seit ${esc(p.start)} · Übergänge durch absolvierte Schlüsselreize, nicht durch Kalendertage. Pausen werden nicht automatisch nachgeholt.</p></div>
  <div class="subhead">AKTUELLE ENTSCHEIDUNG</div><div class="panel"><strong>${esc(plan.why[0])}</strong><p class="hint" style="margin:8px 0">${esc(plan.why.slice(1).join(" "))}</p><p class="hint">Defizitdaten: ${esc(plan.diagnosis.observations)} unabhängige Selbstberichte. ${esc(plan.diagnosis.reason)}</p></div>
- <div class="subhead">WAS DER COACH BERÜCKSICHTIGT</div><div class="panel"><p class="hint">Aktuelle Belastung, harte Klettereinheiten der letzten 48–72 Stunden, RPE, Tagesform, Schmerzangaben und vergleichbare Lastprotokolle. Datenbasis: ${esc(a.confidence)}. Keine validierte individuelle Verletzungs- oder Leistungsprognose.</p><p class="hint">Periodisierung: Wochen 1–3 Fundament · 4 Entlastung · 5–7 Maximalkraft · 8 Entlastung · 9–11 Transfer · 12 Konsolidierung/Tests. Die 12-Wochen-Aufteilung ist eine Trainerheuristik, kein nachgewiesenes Optimum.</p></div>
+ <div class="subhead">WAS DER COACH BERÜCKSICHTIGT</div><div class="panel"><p class="hint">Aktuelle Belastung, harte Klettereinheiten der letzten 48–72 Stunden, RPE, Tagesform, Schmerzangaben und vergleichbare Lastprotokolle. Datenbasis: ${esc(a.confidence)}. Keine validierte individuelle Verletzungs- oder Leistungsprognose.</p><p class="hint">Flexible Reihenfolge: Finger-MAX/50°-Limit → submaximales Finger-Volumen/Weighted Pull-ups → 50°-Limit/Power. Zwischen Schlüsselreizen sind zunächst zwei volle Erholungstage vorgesehen. Basis-, Maximalkraft- und Transferphase folgen dem Umfang tatsächlich absolvierter Schlüsselreize; die Dosis kann an Tagesform, Schmerzen und Verlauf angepasst werden. Das ist eine Trainerheuristik, kein nachgewiesenes Optimum.</p></div>
  <div class="subhead">STUDIEN & GRENZEN</div><div class="panel">${PeakCoach.SOURCES.map(x=>`<div class="source-entry"><a target="_blank" rel="noopener noreferrer" href="${attr(x.url)}">${esc(x.name)} ↗</a><div class="hint">${esc(x.claim)}</div></div>`).join('')}</div>
  <div class="modal-footer"><button class="button primary" data-action="close-modal">Schließen</button></div>`;render();
 }
@@ -200,17 +211,24 @@ function badge(kind){return `<span class="pill ${KIND_COLORS[kind]||''}">${esc(T
 function clone(x){return structuredClone(x);}
 function getException(date){return state.exceptions[date] || {added:[],hidden:[]};}
 function getSessions(date){
-  const idx=weekday(date), spec=state.week[idx], ex=getException(date);
-  let result=[];
-  if (spec && spec.template && TEMPLATES[spec.template]) {
-    const template=TEMPLATES[spec.template];
-    const savedLog=state.logs[date]?.['weekly-'+idx];
-    const savedSession=savedLog?.plannedSnapshot || savedLog?.snapshot;
-    if (!(ex.hidden||[]).includes('weekly-'+idx)) { const raw=savedSession?clone(savedSession):{id:'weekly-'+idx,templateId:spec.template,title:template.name,type:template.type,time:spec.time||'18:00',duration:template.duration,description:template.description,steps:clone(template.steps),origin:'weekly'};result.push(savedSession?raw:adaptedProgram(raw,date));}
+ const idx=weekday(date), spec=state.week[idx], ex=getException(date), oldLog=state.logs[date]?.['weekly-'+idx];
+ let result=[];
+ // Beim Wechsel von v7 bleiben alte Trainingstage mit Log sichtbar, ohne sie weiter zu wiederholen.
+ if(oldLog && ['done','skipped','moved'].includes(oldLog.status)){
+  const old=oldLog.plannedSnapshot||oldLog.snapshot;
+  if(old)result.push(clone(old));
+  else if(spec?.template&&TEMPLATES[spec.template]){
+   const t=TEMPLATES[spec.template];result.push({id:'weekly-'+idx,templateId:spec.template,title:t.name,type:t.type,time:spec.time||'18:00',duration:t.duration,description:t.description,steps:clone(t.steps),origin:'legacy'});
   }
-  for(const entry of ex.added||[]) result.push({...clone(entry),origin:'custom'});
-  return result.sort((a,b)=>String(a.time).localeCompare(String(b.time)));
+ }
+ for(const entry of ex.added||[]){
+  const raw={...clone(entry),origin:entry.origin||'custom'};
+  const saved=state.logs[date]?.[raw.id];
+  result.push(saved?.status==='done'?(saved.plannedSnapshot||saved.snapshot||raw):(raw.origin==='coach'?adaptedProgram(raw,date):raw));
+ }
+ return result.sort((a,b)=>String(a.time).localeCompare(String(b.time)));
 }
+
 function getLog(date,sessionId){return state.logs[date]?.[sessionId]||null;}
 function activeSessions(date){return getSessions(date).filter(s=>s.type!=='rest'&& !['skipped','moved','done'].includes(getLog(date,s.id)?.status));}
 function completed(date){return getSessions(date).filter(s=>getLog(date,s.id)?.status==='done');}
@@ -232,7 +250,7 @@ async function writeState(){
 }
 function safeState(data){
   if(!data||typeof data!=='object'||data.version!==1||!Array.isArray(data.week)||data.week.length!==7)throw new Error('Ungültige oder inkompatible Sicherungsdatei.');
-  return {version:1,week:data.week.map((w,i)=>({template:TEMPLATES[w?.template]?w.template:DEFAULT_WEEK[i].template,time:/^\d\d:\d\d$/.test(w?.time)?w.time:DEFAULT_WEEK[i].time})),exceptions:data.exceptions&&typeof data.exceptions==='object'?data.exceptions:{},logs:data.logs&&typeof data.logs==='object'?data.logs:{},settings:{blockStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.blockStart||'')?data.settings.blockStart:dateKey(new Date()),boardChoice:['both','moon','kilter','none'].includes(data.settings?.boardChoice)?data.settings.boardChoice:'both',weakness:['finger','pull','power','tension','footwork','feet','coordination','tactics'].includes(data.settings?.weakness)?data.settings.weakness:'tension',coachMode:data.settings?.coachMode==='manual'?'manual':'auto',fingerMethod:['nohang','hang'].includes(data.settings?.fingerMethod)?data.settings.fingerMethod:'nohang',edgeDepth:[15,20].includes(Number(data.settings?.edgeDepth))?Number(data.settings.edgeDepth):15,alertMinutes:data.settings?.reminderRelease===2&&[0,15,30,60,120].includes(Number(data.settings?.alertMinutes))?Number(data.settings?.alertMinutes):60,exportDays:[30,90,180].includes(Number(data.settings?.exportDays))?Number(data.settings?.exportDays):90,reminderRelease:2,adaptiveEnabled:data.settings?.adaptiveEnabled!==false,lastIcsSignature:String(data.settings?.lastIcsSignature||""),lastIcsAt:String(data.settings?.lastIcsAt||""),lastIcsCount:Number(data.settings?.lastIcsCount||0)},checkins:data.checkins&&typeof data.checkins==='object'&&!Array.isArray(data.checkins)?data.checkins:{},customExercises:Array.isArray(data.customExercises)?data.customExercises.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&x.id.startsWith('own-')).slice(0,250):[],createdAt:data.createdAt||new Date().toISOString()};
+  return {version:1,week:data.week.map((w,i)=>({template:TEMPLATES[w?.template]?w.template:DEFAULT_WEEK[i].template,time:/^\d\d:\d\d$/.test(w?.time)?w.time:DEFAULT_WEEK[i].time})),exceptions:data.exceptions&&typeof data.exceptions==='object'?data.exceptions:{},logs:data.logs&&typeof data.logs==='object'?data.logs:{},settings:{blockStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.blockStart||'')?data.settings.blockStart:dateKey(new Date()),rollingStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rollingStart||'')?data.settings.rollingStart:dateKey(new Date()),scheduleMode:'rolling',recoveryDays:[2,3,4].includes(Number(data.settings?.recoveryDays))?Number(data.settings.recoveryDays):2,trainingTime:/^\d\d:\d\d$/.test(data.settings?.trainingTime||'')?data.settings.trainingTime:'18:00',boardChoice:['moon','kilter','outdoor','home'].includes(data.settings?.boardChoice)?data.settings.boardChoice:'home',weakness:['finger','pull','power','tension','footwork','feet','coordination','tactics'].includes(data.settings?.weakness)?data.settings.weakness:'tension',coachMode:data.settings?.coachMode==='manual'?'manual':'auto',fingerMethod:['nohang','hang'].includes(data.settings?.fingerMethod)?data.settings.fingerMethod:'nohang',edgeDepth:[6,8,10,12,15,20].includes(Number(data.settings?.edgeDepth))?Number(data.settings.edgeDepth):12,alertMinutes:data.settings?.reminderRelease===2&&[0,15,30,60,120].includes(Number(data.settings?.alertMinutes))?Number(data.settings?.alertMinutes):60,exportDays:[30,90,180].includes(Number(data.settings?.exportDays))?Number(data.settings?.exportDays):90,reminderRelease:2,adaptiveEnabled:data.settings?.adaptiveEnabled!==false,lastIcsSignature:String(data.settings?.lastIcsSignature||""),lastIcsAt:String(data.settings?.lastIcsAt||""),lastIcsCount:Number(data.settings?.lastIcsCount||0)},checkins:data.checkins&&typeof data.checkins==='object'&&!Array.isArray(data.checkins)?data.checkins:{},customExercises:Array.isArray(data.customExercises)?data.customExercises.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&x.id.startsWith('own-')).slice(0,250):[],createdAt:data.createdAt||new Date().toISOString()};
 }
 function sessionStart(date,s){
   const start=parseDate(date);
@@ -273,31 +291,61 @@ function toast(message){const old=document.querySelector('.toast');if(old)old.re
 
 function render(){
   const root=document.getElementById('app');
-  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v7</span></div></header>
+  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v8</span></div></header>
   ${view==='today'?renderToday():view==='calendar'?renderCalendar():view==='library'?renderLibrary():view==='progress'?renderProgress():renderSettings()}
   </div><nav class="nav"><div class="nav-inner">${navButton('today','⌂','Heute')}${navButton('calendar','▦','Kalender')}${navButton('library','▤','Übungen')}${navButton('progress','↗','Fortschritt')}${navButton('settings','⚙','Plan & Backup')}</div></nav>
   ${modal?`<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true" aria-label="Trainingsdetails">${modal}</section></div>`:''}`;
 }
 function navButton(k,icon,label){return `<button class="nav-button ${view===k?'active':''}" data-action="nav" data-view="${k}"><span class="nav-icon">${icon}</span>${label}</button>`;}
-function renderToday(){
-  const today=dateKey(new Date()), sessions=getSessions(today), active=activeSessions(today), nextDays=[];
-  for(let i=1;i<=10;i++){const d=plusDays(today,i);const plans=activeSessions(d);if(plans.length){nextDays.push({date:d,sessions:plans});if(nextDays.length>=3)break;}}
-  const headline=active.length?active.map(s=>s.title).join(' + '):(completed(today).length?'Training erledigt!':'Heute regenerieren');
-  const desc=active.length?active.map(s=>`${s.time} Uhr · ${s.duration} Min.`).join('  ·  '):(completed(today).length?'Gute Arbeit. Die Einheit ist in deinem Trainingstagebuch gespeichert.':'Heute ist keine aktive Einheit eingeplant. Nutze die Zeit zum Erholen oder passe deinen Kalender an.');
-  const upcoming=nextDays.map(e=>`<div class="timeline-item"><div class="timeline-date">${esc(niceDate(e.date,true))} · ${esc(e.sessions[0].time)}</div><div class="timeline-title">${esc(e.sessions.map(s=>s.title).join(' + '))}</div></div>`).join('');
-  return `<section class="hero"><div class="eyebrow">HEUTE · ${esc(niceDate(today))}</div><h1>${esc(headline)}</h1><p>${esc(desc)}</p><div class="button-group"><button class="button primary" data-action="nav" data-view="calendar">Trainingskalender öffnen ↗</button><button class="button" data-action="free-log" data-date="${today}">+ Freies Training</button>${active.length?`<button class="button" data-action="open-session" data-date="${today}" data-id="${attr(active[0].id)}">Einheit ansehen</button>`:''}</div></section>
-  ${phaseCard(today)}
-  ${coachInsight(today)}
-  ${checkinPanel(today)}
-  <div class="section-head"><h2>Deine Trainingswoche</h2><button class="button small quiet" data-action="nav" data-view="calendar">Alle Tage →</button></div>
-  <div class="cards"><div class="stat-card"><div class="stat-label">Einheiten · 7 Tage</div><div class="stat-val">${countDone(7)}</div><div class="stat-foot">Absolviert</div></div><div class="stat-card"><div class="stat-label">Einheiten · 30 Tage</div><div class="stat-val">${countDone(30)}</div><div class="stat-foot">Absolviert</div></div></div>
-  <div class="section-head"><h2>Heute im Detail</h2><span class="mini">${sessions.length} Eintrag/Einträge</span></div>
-  ${sessions.map(s=>sessionCard(today,s)).join('')||'<div class="empty">Keine Einträge für heute.</div>'}
-  <div class="section-head"><h2>Als Nächstes</h2><span class="mini">Dein Wochenrhythmus</span></div><div class="panel"><div class="timeline">${upcoming||'Aktuell keine weiteren Einheiten.'}</div></div>
-  <div class="section-head"><h2>Deine nächste Erinnerung</h2><span class="pill blue">${state.settings.alertMinutes} Min. vorher</span></div>
-  <div class="panel">${reminderSummary()}<p class="hint" style="margin:11px 0">Damit die Meldung auch bei geschlossener App erscheint, müssen die Termine einmal in Apple Kalender importiert werden. PeakPlan allein sendet noch keine Hintergrund-Push-Nachrichten.</p><button class="button primary full" data-action="nav" data-view="settings">Kalender-Erinnerungen einrichten →</button></div>
-  <p class="hint" style="margin-top:15px">Trainerheuristiken, keine validierte individuelle Leistungs- oder Verletzungsprognose. Bei anhaltenden Schmerzen medizinisch abklären.</p>`;
+function rollingSuggestion(date){
+ const c=PeakCoach.nextSession(state,date), p=PeakCoach.phase(date,state.settings,state);
+ const pending=getSessions(date).some(x=>['max_limit','finger_volume','max_transfer'].includes(x.templateId)&&!['done','skipped','moved'].includes(getLog(date,x.id)?.status));
+ const warning=!c.ready?`<p class="warning">${esc(c.reasons.slice(-1)[0])}</p>`:'';
+ return `<section class="panel rolling-coach"><div class="between"><div><div class="eyebrow">DEIN NÄCHSTER SCHLÜSSELREIZ</div><h2 style="margin:6px 0 0">${esc(c.title)}</h2></div><span class="pill ${c.ready?'lime':'orange'}">${c.ready?'Möglich':'Erholung'}</span></div>
+ <p class="hint" style="margin:9px 0">${esc(c.reasons.join(' '))} ${c.ready?'Bei fehlendem Tagescheck zunächst das Aufwärmen als Belastungstest nutzen.':''}</p>${warning}
+ <p class="hint">Trainingsphase: ${esc(p.short)} · Ziel: Outdoor 8A / langfristig 8B, vor allem steile Boulder (30–60°).</p>
+ <div class="button-group" style="margin-top:13px">${pending?'<span class="pill lime">Schlüsseleinheit bereits vorgemerkt</span>':c.ready?`<button class="button primary" data-action="schedule-coach" data-date="${date}">Einheit für diesen Tag planen →</button>`:`<button class="button quiet" data-action="open-checkin" data-date="${date}">Tagesform prüfen</button>`}<button class="button quiet" data-action="free-log" data-date="${date}">Anders trainiert? Erfassen</button></div></section>`;
 }
+function optionalSuggestions(date){
+ return `<div class="panel optional-training"><strong>Optional – ohne festen Wochentag</strong><p class="hint" style="margin:8px 0 12px">Leichte Ausgleichsarbeit oder Laufen nur, wenn sie deine Schlüsselreize nicht beeinträchtigen. Zusätzliche Trainingseinheiten werden nie automatisch in den Kalender eingetragen.</p><div class="button-group"><button class="button small quiet" data-action="schedule-optional" data-template="prehab" data-date="${date}">+ Schulter / Antagonisten</button><button class="button small quiet" data-action="schedule-optional" data-template="easy_run" data-date="${date}">+ Locker laufen</button><button class="button small quiet" data-action="schedule-optional" data-template="intervals" data-date="${date}">+ Laufintervalle</button><button class="button small quiet" data-action="schedule-optional" data-template="board_volume" data-date="${date}">+ Outdoor-Projekttag</button></div></div>`;
+}
+function addScheduledTemplate(date,templateId){
+ const t=TEMPLATES[templateId];if(!t||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)){toast('Ungültige Einheit oder Datum.');return;}
+ if(['max_limit','finger_volume','max_transfer','board_volume'].includes(templateId)){
+  const separation=Number(state.settings.recoveryDays)||2;
+  const booked=Object.entries(state.exceptions||{}).flatMap(([day,ex])=>(ex.added||[]).map(x=>({day,x}))).filter(({day,x})=>
+   ['max_limit','finger_volume','max_transfer','board_volume'].includes(x.templateId)&&
+   !['done','skipped','moved'].includes(state.logs?.[day]?.[x.id]?.status)&&
+   Math.abs(Math.round((parseDate(date)-parseDate(day))/86400000))<=separation);
+  if(booked.length){toast('Zu nah an einer bereits vorgemerkten Schlüsseleinheit. Termin verschieben oder bestehende Einheit bearbeiten.');return;}
+  const info=PeakCoach.nextSession(state,date);
+  if(!info.ready||(templateId!=='board_volume'&&info.templateId!==templateId)){toast('Aktuell keine Freigabe für diesen schweren Trainingstag. Prüfe Tagesform oder wähle einen späteren Tag.');return;}
+ }
+ const raw={id:id(),templateId,title:t.name,type:t.type,time:state.settings.trainingTime||'18:00',duration:t.duration,description:t.description,steps:clone(t.steps),origin:'coach'};
+ exception(date).added.push(raw);selectedDate=date;calendarAnchor=date;view='calendar';modal='';updateState();toast('Einheit vorgemerkt. Für diesen Tag kannst du die Uhrzeit ändern.');
+}
+function renderToday(){
+ const today=dateKey(new Date()), sessions=getSessions(today), active=activeSessions(today), nextDays=[];
+ for(let i=1;i<=30;i++){const d=plusDays(today,i);const plans=activeSessions(d);if(plans.length){nextDays.push({date:d,sessions:plans});if(nextDays.length>=3)break;}}
+ const proposed=PeakCoach.nextSession(state,today);
+ const headline=active.length?active.map(s=>s.title).join(' + '):(completed(today).length?'Training dokumentiert':'Dein Plan bleibt flexibel');
+ const desc=active.length?active.map(s=>`${s.time} Uhr · ${s.duration} Min.`).join(' · '):(completed(today).length?'Der Coach bezieht deine tatsächlich absolvierte Einheit beim nächsten Vorschlag ein.':proposed.ready?'Der Coach hat eine nächste Schlüsseleinheit vorbereitet, aber noch keinen festen Tag gebucht.':'Heute ist ein Erholungstag sinnvoll; deine Trainingsphase läuft deshalb nicht davon.');
+ const upcoming=nextDays.map(e=>`<div class="timeline-item"><div class="timeline-date">${esc(niceDate(e.date,true))} · ${esc(e.sessions[0].time)}</div><div class="timeline-title">${esc(e.sessions.map(s=>s.title).join(' + '))}</div></div>`).join('');
+ return `<section class="hero"><div class="eyebrow">HEUTE · ${esc(niceDate(today))} · OUTDOOR 8A / 8B</div><h1>${esc(headline)}</h1><p>${esc(desc)}</p><div class="button-group"><button class="button primary" data-action="nav" data-view="calendar">Kalender öffnen ↗</button><button class="button" data-action="free-log" data-date="${today}">+ Freies Training</button>${active.length?`<button class="button" data-action="open-session" data-date="${today}" data-id="${attr(active[0].id)}">Einheit ansehen</button>`:''}</div></section>
+ ${rollingSuggestion(today)}
+ ${checkinPanel(today)}
+ ${phaseCard(today)}
+ ${coachInsight(today)}
+ <div class="section-head"><h2>Deine letzten Einheiten</h2><button class="button small quiet" data-action="nav" data-view="progress">Fortschritt →</button></div>
+ <div class="cards"><div class="stat-card"><div class="stat-label">Letzte 7 Tage</div><div class="stat-val">${countDone(7)}</div></div><div class="stat-card"><div class="stat-label">Letzte 30 Tage</div><div class="stat-val">${countDone(30)}</div></div></div>
+ <div class="section-head"><h2>Heute im Detail</h2><span class="mini">${sessions.length} Eintrag/Einträge</span></div>
+ ${sessions.map(s=>sessionCard(today,s)).join('')||'<div class="empty">Keine feste Trainingseinheit geplant. Nutze die Coach-Empfehlung oben oder protokolliere ein freies Training.</div>'}
+ <div class="section-head"><h2>Vorgemerkte Termine</h2><span class="mini">Keine automatisch belegten Wochentage</span></div><div class="panel"><div class="timeline">${upcoming||'Noch keine weiteren Termine. Du entscheidest, wann du Zeit hast.'}</div></div>
+ <div class="section-head"><h2>Kalender-Erinnerungen</h2><span class="pill blue">${state.settings.alertMinutes} Min. vorher</span></div>
+ <div class="panel">${reminderSummary()}<p class="hint" style="margin:11px 0">Nur von dir vorgemerkte Termine erscheinen im Apple-Kalender-Export. Kein automatischer Hintergrund-Push aus PeakPlan.</p><button class="button quiet" data-action="nav" data-view="settings">Kalender-Erinnerungen einrichten →</button></div>
+ <p class="hint" style="margin-top:15px">Evidenzinformierte Trainingsheuristiken, keine medizinische oder validierte individuelle Leistungsprognose.</p>`;
+}
+
 function sessionCard(date,s){
   const log=getLog(date,s.id), status=log?.status;
   const statusLabel=status==='done'?(log.actualType&&log.actualType!==s.type?'<span class="pill orange">↪ Anders trainiert</span>':'<span class="pill lime">✓ Erledigt</span>'):status==='skipped'?'<span class="pill red">Ausgefallen</span>':status==='moved'?`<span class="pill orange">Verschoben ${log.to?`→ ${esc(niceDate(log.to,true))}`:''}</span>`:'';
@@ -320,11 +368,13 @@ function renderCalendar(){
   <div class="calendar-toolbar"><button class="icon-button" data-action="calendar-shift" data-delta="-1" aria-label="Zurück">‹</button><div class="calendar-title">${esc(header)}</div><button class="icon-button" data-action="calendar-shift" data-delta="1" aria-label="Weiter">›</button></div>
   <div class="between" style="margin-bottom:13px"><div class="segmented"><button class="segment ${calendarMode==='week'?'active':''}" data-action="calendar-mode" data-mode="week">Woche</button><button class="segment ${calendarMode==='month'?'active':''}" data-action="calendar-mode" data-mode="month">Monat</button></div><div class="mini"><span class="dot" style="display:inline-block"></span> Boulder/Kraft &nbsp; <span class="dot run" style="display:inline-block"></span> Laufen</div></div>
   <div class="calendar"><div class="calendar-weekdays">${WEEKDAYS.map(d=>`<div class="weekday">${d}</div>`).join('')}</div><div class="calendar-grid">${cells}</div></div>
+  ${rollingSuggestion(selectedDate)}
   ${phaseCard(selectedDate)}
   ${coachInsight(selectedDate)}
   ${checkinPanel(selectedDate)}
   <div class="section-head"><h2>${esc(niceDate(selectedDate))}</h2><button class="button small primary" data-action="free-log" data-date="${selectedDate}">+ Training erfassen</button></div>
-  ${chosen.map(s=>sessionCard(selectedDate,s)).join('')||'<div class="empty">Noch nichts geplant. Mit „+ Einheit“ kannst du ein Training eintragen.</div>'}
+  ${chosen.map(s=>sessionCard(selectedDate,s)).join('')||'<div class="empty">Dieser Tag ist noch frei. Plane eine Coach-Einheit, wenn es für dich passt.</div>'}
+  ${optionalSuggestions(selectedDate)}
   <div class="panel" style="margin-top:12px"><div class="between"><strong style="font-size:13px">Erinnerung 1 Stunde vorher</strong><button class="button small quiet" data-action="nav" data-view="settings">Einrichten →</button></div>${reminderSummary()}<p class="hint" style="margin:8px 0 0">Apple Kalender übernimmt nach dem Import die Erinnerung auch bei geschlossener PeakPlan-App. Bei Änderungen erneut abgleichen.</p></div>`;
 }
 function renderProgress(){
@@ -400,7 +450,7 @@ function quickLogExercise(exid=null, chosenDate=null){
  if(exid&&!ex)return;
  const date=chosenDate||dateKey(new Date()),customId=id();
  const catToType={finger:'kraft',pull:'kraft',core:'kraft',power:'boulder',boulder:'boulder',technique:'boulder',prehab:'prehab',run:'run',legs:'kraft',mobility:'prehab'};
- const newSession={id:customId,title:ex?'Freies Training · '+ex.name:'Freies Training',type:ex?(catToType[ex.category]||'other'):'other',time:pad(new Date().getHours())+':'+pad(new Date().getMinutes()),duration:45,description:'Tatsächlich absolviertes Training, unabhängig vom Wochenplan.',steps:[],origin:'custom'};
+ const newSession={id:customId,title:ex?'Freies Training · '+ex.name:'Freies Training',type:ex?(catToType[ex.category]||'other'):'other',time:pad(new Date().getHours())+':'+pad(new Date().getMinutes()),duration:45,description:'Tatsächlich absolviertes Training, unabhängig von einer Coach-Empfehlung.',steps:[],origin:'custom'};
  cleanupQuickSession();
  exception(date).added.push(newSession);pendingQuickSessionId=customId;
  openComplete(date,customId,exid);
@@ -486,14 +536,17 @@ function exerciseSummary(entries){
  return `<p class="hint">${records.length} Übungseinträge aus ${entries.filter(e=>e.log.exerciseEntries?.length).length} Trainings. Aufgezeichnete Sätze und Lasten bleiben im JSON-Backup enthalten.</p>${[...grouped.values()].sort((a,b)=>b.last.localeCompare(a.last)).slice(0,15).map(x=>`<div class="log-card"><div class="between"><strong>${esc(x.name)}</strong><span class="mini">${esc(x.last)}</span></div><div class="hint">${x.count}× protokolliert · ${x.totalSets} Sätze${x.latest.loadKg!==null&&x.latest.loadKg!==undefined?' · zuletzt '+esc(x.latest.loadKg)+' kg':''}${x.latest.rpe!==null&&x.latest.rpe!==undefined?' · RPE '+esc(x.latest.rpe):''}</div></div>`).join('')}`;
 }
 function renderSettings(){
-  return `<div class="eyebrow">TRAININGSSTEUERUNG</div><h1 style="font-size:29px;margin:7px 0 0">Plan & Einstellungen</h1><p class="hint">Du kannst jeden Wochentag und seine Uhrzeit anpassen. Änderungen wirken auf alle Tage, die nicht individuell überschrieben wurden.</p>
-  <div class="section-head"><h2>Flexibler Coach v7</h2><button class="button small quiet" data-action="open-coach" data-date="${dateKey(new Date())}">Studien ↗</button></div>
+  return `<div class="eyebrow">OUTDOOR 8A → 8B · FLEXIBLER TRAININGSCOACH</div><h1 style="font-size:29px;margin:7px 0 0">Plan & Einstellungen</h1><p class="hint">Keine verpflichtenden Trainingstage. Der Coach empfiehlt die nächste Schlüsseleinheit auf Basis von tatsächlichen Belastungen und regenerationsabhängiger Freigabe. Du legst den Termin fest.</p>
+  <div class="section-head"><h2>Flexibler Coach v8</h2><button class="button small quiet" data-action="open-coach" data-date="${dateKey(new Date())}">Studien ↗</button></div>
   ${phaseCard(dateKey(new Date()))}
   ${coachInsight(dateKey(new Date()))}
   <div class="panel"><div class="between"><div><strong>Trainingssteuerung aktiv</strong><div class="hint">Leistungsdaten, Tagesform und Zeitbudget; der Coach darf den Plan ausdrücklich beibehalten.</div></div><input style="width:auto;min-width:21px;height:23px" type="checkbox" aria-label="Adaptive Planung aktivieren" data-setting="adaptiveEnabled" ${state.settings.adaptiveEnabled?'checked':''}/></div>
-  <div class="form-grid" style="margin:15px 0"><div class="field"><label>Beginn Trainingszyklus</label><input type="date" data-setting="blockStart" value="${attr(state.settings.blockStart)}" /></div><div class="field"><label>Board-Ausstattung</label><select data-setting="boardChoice"><option value="both" ${state.settings.boardChoice==='both'?'selected':''}>Moon- & Kilterboard</option><option value="moon" ${state.settings.boardChoice==='moon'?'selected':''}>Moonboard</option><option value="kilter" ${state.settings.boardChoice==='kilter'?'selected':''}>Kilterboard</option><option value="none" ${state.settings.boardChoice==='none'?'selected':''}>Nur Boulderwand</option></select></div><div class="field"><label>Schwerpunkt bestimmen</label><select data-setting="coachMode"><option value="auto" ${state.settings.coachMode!=='manual'?'selected':''}>Automatisch · bei genügend Daten</option><option value="manual" ${state.settings.coachMode==='manual'?'selected':''}>Manuell festlegen</option></select></div><div class="field" ${state.settings.coachMode==='manual'?'':'style="display:none"'}><label>Manueller Technikfokus</label><select data-setting="weakness"><option value="tension" ${state.settings.weakness==='tension'?'selected':''}>Körperspannung</option><option value="finger" ${state.settings.weakness==='finger'?'selected':''}>Kleine Griffe</option><option value="power" ${state.settings.weakness==='power'?'selected':''}>Dynamik / Power</option><option value="feet" ${['footwork','feet'].includes(state.settings.weakness)?'selected':''}>Trittpräzision</option><option value="coordination" ${state.settings.weakness==='coordination'?'selected':''}>Koordination</option><option value="pull" ${state.settings.weakness==='pull'?'selected':''}>Zugkraft</option><option value="tactics" ${state.settings.weakness==='tactics'?'selected':''}>Taktik / Pausen</option></select></div><div class="field"><label>Fingerkraft-Methode</label><select data-setting="fingerMethod"><option value="nohang" ${state.settings.fingerMethod==='nohang'?'selected':''}>No-Hang / Pickup</option><option value="hang" ${state.settings.fingerMethod==='hang'?'selected':''}>Hangboard-Hangs</option></select></div><div class="field"><label>Leistentiefe</label><select data-setting="edgeDepth"><option value="15" ${Number(state.settings.edgeDepth)===15?'selected':''}>15 mm</option><option value="20" ${Number(state.settings.edgeDepth)===20?'selected':''}>20 mm</option></select></div></div>
-  <p class="hint">Auto ist voreingestellt. Bei wenigen Daten wählt PeakPlan keinen künstlichen Schwachpunkt. Die Defiziterkennung beruht auf wiederholten Selbsteinschätzungen, nicht auf einer objektiven Bewegungsanalyse. Änderungen sind vorerst tagesbezogene Entscheidungen innerhalb des 12-Wochen-Rahmens. Qualität vor Rotation: Hauptübungen bleiben für vergleichbare Messungen stabil. Nach einem Teilblock wechseln der Schwerpunkt und ausgewählte Nebenübungen. Ältere Kraftwerte ohne dokumentiertes Griff-/Lastprotokoll lösen bewusst keine automatische Laststeigerung aus.</p></div><div class="section-head"><h2>Dein Wochenrhythmus</h2></div>
-  <div class="panel">${state.week.map((w,i)=>`<div class="setting-row"><div class="setting-day">${WEEKDAYS[i]}</div><select data-setting="template" data-day="${i}" aria-label="Programm ${WEEKDAYS[i]}">${Object.entries(TEMPLATES).map(([key,t])=>`<option value="${key}" ${key===w.template?'selected':''}>${esc(t.name)}</option>`).join('')}</select><input type="time" data-setting="time" data-day="${i}" aria-label="Uhrzeit ${WEEKDAYS[i]}" value="${esc(w.time)}"/></div>`).join('')}</div>
+  <div class="form-grid" style="margin:15px 0"><div class="field"><label>Start flexibler Trainingsblock</label><input type="date" data-setting="rollingStart" value="${attr(state.settings.rollingStart)}" /></div><div class="field"><label>Board-Ausstattung</label><select data-setting="boardChoice"><option value="home" ${state.settings.boardChoice==='home'?'selected':''}>Eigene 50°-Wand (3 × 2 m)</option><option value="outdoor" ${state.settings.boardChoice==='outdoor'?'selected':''}>Outdoor / Fels</option><option value="moon" ${state.settings.boardChoice==='moon'?'selected':''}>Moonboard</option><option value="kilter" ${state.settings.boardChoice==='kilter'?'selected':''}>Kilterboard</option></select></div><div class="field"><label>Schwerpunkt bestimmen</label><select data-setting="coachMode"><option value="auto" ${state.settings.coachMode!=='manual'?'selected':''}>Automatisch · bei genügend Daten</option><option value="manual" ${state.settings.coachMode==='manual'?'selected':''}>Manuell festlegen</option></select></div><div class="field" ${state.settings.coachMode==='manual'?'':'style="display:none"'}><label>Manueller Technikfokus</label><select data-setting="weakness"><option value="tension" ${state.settings.weakness==='tension'?'selected':''}>Körperspannung</option><option value="finger" ${state.settings.weakness==='finger'?'selected':''}>Kleine Griffe</option><option value="power" ${state.settings.weakness==='power'?'selected':''}>Dynamik / Power</option><option value="feet" ${['footwork','feet'].includes(state.settings.weakness)?'selected':''}>Trittpräzision</option><option value="coordination" ${state.settings.weakness==='coordination'?'selected':''}>Koordination</option><option value="pull" ${state.settings.weakness==='pull'?'selected':''}>Zugkraft</option><option value="tactics" ${state.settings.weakness==='tactics'?'selected':''}>Taktik / Pausen</option></select></div><div class="field"><label>Fingerkraft-Methode</label><select data-setting="fingerMethod"><option value="nohang" ${state.settings.fingerMethod==='nohang'?'selected':''}>No-Hang / Pickup</option><option value="hang" ${state.settings.fingerMethod==='hang'?'selected':''}>Hangboard-Hangs</option></select></div><div class="field"><label>Leistentiefe</label><select data-setting="edgeDepth">${[6,8,10,12,15].map(n=>`<option value="${n}" ${Number(state.settings.edgeDepth)===n?'selected':''}>${n} mm</option>`).join('')}<option value="20" ${Number(state.settings.edgeDepth)===20?'selected':''}>20 mm</option></select></div></div>
+  <div class="form-grid" style="margin:15px 0"><div class="field"><label>Volle Erholungstage zwischen Schlüsseleinheiten</label><select data-setting="recoveryDays">${[2,3,4].map(x=>`<option value="${x}" ${Number(state.settings.recoveryDays)===x?'selected':''}>${x} volle Tage</option>`).join('')}</select></div><div class="field"><label>Standard-Uhrzeit bei eigener Terminplanung</label><input type="time" data-setting="trainingTime" value="${attr(state.settings.trainingTime)}" /></div></div>
+  <p class="hint">Ziel: Outdoor 8A, langfristig 8B, mit starkem Fokus auf absolute Finger- und Zugkraft. Priorität: eigene 50°-Wand, Beastmaker 2000 (12/10/8/6 mm) und No-Hang-Pickups. Der Coach rotiert geeignete Schlüsselreize, aber nur nach absolvierten Trainingseinheiten, nicht an bestimmten Wochentagen. Zwei volle Erholungstage sind die anfängliche Mindestvorgabe, keine exakt belegte individuelle Regenerationsdauer. Schmerzhafte Finger-/Schulterbelastungen sind ausgeschlossen. Fortschritte werden nur bei identischem Messprotokoll verglichen; keine automatische Defizit-Erfindung.</p></div>
+  <div class="section-head"><h2>Flexible Terminvergabe</h2></div>
+  ${rollingSuggestion(dateKey(new Date()))}
+  ${optionalSuggestions(dateKey(new Date()))}
   <div class="section-head"><h2>Trainings-Erinnerungen</h2><span class="pill lime">${state.settings.alertMinutes} Minuten vorher</span></div>
   <div class="panel"><div class="pill blue" style="margin-bottom:12px">Apple Kalender · kostenlos · kein zusätzlicher Server</div>
   <p style="font-size:13px">Jede geplante Einheit erhält einen Kalendertermin mit einem <strong>Alarm ${state.settings.alertMinutes} Minuten vor Trainingsbeginn</strong>. Im Termin stehen die vollständigen Trainingsinhalte. Apple Kalender kann dich auch bei geschlossener PeakPlan-App benachrichtigen.</p>
@@ -576,13 +629,14 @@ function openMove(date,sid){
 }
 function exception(date){return state.exceptions[date]||(state.exceptions[date]={added:[],hidden:[]});}
 function editSave(originalDate,sid,data){
+  const original=sid?getById(originalDate,sid):null;
   if(sid){const e=exception(originalDate);if(sid.startsWith('weekly-')){if(!e.hidden.includes(sid))e.hidden.push(sid);}else{e.added=e.added.filter(x=>x.id!==sid);} }
-  const target=exception(data.date);target.added.push({id:id(),title:data.title,type:data.type,time:data.time,duration:data.duration,description:data.description,steps:data.steps});
+  const target=exception(data.date);target.added.push({id:id(),templateId:original?.templateId||null,origin:'custom',title:data.title,type:data.type,time:data.time,duration:data.duration,description:data.description,steps:data.steps});
   selectedDate=data.date;calendarAnchor=data.date;view='calendar';modal='';updateState();toast('Einheit gespeichert.');
 }
 function moveSave(date,sid,target){
   const s=getById(date,sid);if(!s||target===date){toast('Bitte ein anderes Datum auswählen.');return;}
-  const data=clone(s);data.id=id();delete data.origin;delete data.templateId;
+  const data=clone(s);data.id=id();data.origin=s.origin==='coach'?'coach':'custom';
   exception(target).added.push(data);
   (state.logs[date]||(state.logs[date]={}))[sid]={status:'moved',to:target,title:s.title,snapshot:clone(s)};
   selectedDate=target;calendarAnchor=target;view='calendar';modal='';updateState();toast('Einheit verschoben.');
@@ -645,6 +699,8 @@ function registerActions(){
       case 'exercise-info':showExercise(sid);break;
       case 'exercise-quicklog':quickLogExercise(sid);break;
       case 'free-log':quickLogExercise(null,d||dateKey(new Date()));break;
+      case 'schedule-coach':{const x=PeakCoach.nextSession(state,d||dateKey(new Date()));if(x.ready)addScheduledTemplate(d||dateKey(new Date()),x.templateId);else toast('Zunächst Erholung und Tagesform prüfen.');break;}
+      case 'schedule-optional':addScheduledTemplate(d||dateKey(new Date()),el.dataset.template);break;
       case 'suggest-exercise':{
         const ex=PeakExercises.find(sid,state.customExercises),area=document.getElementById('exercise-log-rows');
         if(ex&&area){area.insertAdjacentHTML('beforeend',exerciseRow(ex));toast(ex.name+' hinzugefügt. Werte eintragen.');}break;
@@ -704,8 +760,8 @@ function registerActions(){
       try{const file=el.files[0];if(file.size>5_000_000)throw new Error('Backup-Datei zu groß.');const data=JSON.parse(await file.text());const parsed=safeState(data);if(!confirm('Bestehende PeakPlan-Daten vollständig durch dieses Backup ersetzen?'))return;state=parsed;selectedDate=dateKey(new Date());calendarAnchor=selectedDate;view='today';updateState();toast('Backup eingelesen.');}
       catch(err){toast('Import fehlgeschlagen: '+err.message);}finally{el.value='';}return;
     }
-    if(el.dataset.setting==='blockStart'&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){state.settings.blockStart=el.value;updateState();toast('Zyklusbeginn gespeichert.');return;}
-    if(['boardChoice','weakness','coachMode','fingerMethod','edgeDepth'].includes(el.dataset.setting)){state.settings[el.dataset.setting]=el.dataset.setting==='edgeDepth'?Number(el.value):el.value;updateState();toast('Trainingsprofil aktualisiert.');return;}
+    if(el.dataset.setting==='rollingStart'&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){state.settings.rollingStart=el.value;updateState();toast('Start des flexiblen Trainingsblocks gespeichert.');return;}
+    if(['boardChoice','weakness','coachMode','fingerMethod','edgeDepth','recoveryDays','trainingTime'].includes(el.dataset.setting)){state.settings[el.dataset.setting]=['edgeDepth','recoveryDays'].includes(el.dataset.setting)?Number(el.value):el.value;updateState();toast('Trainingsprofil aktualisiert.');return;}
     if(el.dataset.setting==='adaptiveEnabled'){state.settings.adaptiveEnabled=el.checked;updateState();toast('Adaptive Planung '+(el.checked?'aktiviert.':'deaktiviert.'));return;}
     if(el.dataset.setting==='template'||el.dataset.setting==='time'){
       const day=Number(el.dataset.day);if(Number.isInteger(day)&&day>=0&&day<7){state.week[day][el.dataset.setting]=el.value;updateState();toast('Wochenplan aktualisiert.');}return;

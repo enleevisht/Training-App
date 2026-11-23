@@ -1,4 +1,4 @@
-/* PeakPlan Coach 7.0 — lokale, transparente Entscheidungsregeln.
+/* PeakPlan Coach 8.0 — lokale, transparente Entscheidungsregeln.
  * Keine behauptete KI-Prognose. Keine medizinische Diagnostik.
  * Evidenz und Gültigkeitsgrenzen in README und UI offengelegt.
  */
@@ -18,7 +18,7 @@ const SOURCES=[
  {id:'autoreg',name:'Huang et al. (2025) · Autoregulation',url:'https://pubmed.ncbi.nlm.nih.gov/40791980/',claim:'Review: RPE/APRE/VBT sind für Krafttraining sinnvoll; Aussagen nicht direkt kletterspezifisch.'},
  {id:'load',name:'Swinton et al. (2024) · Intensität und Dosis',url:'https://pubmed.ncbi.nlm.nih.gov/38652410/',claim:'Meta-Analyse: Trainingsintensität und Ziel bestimmen wesentliche Teile der Kraftanpassung.'},
  {id:'injury',name:'Verletzungsrisiken Klettern · Review (2024)',url:'https://pubmed.ncbi.nlm.nih.gov/38162697/',claim:'Höhere Intensität, Crimp-Belastung und frühere Verletzung assoziiert; Risikoschätzung pro Person nicht validiert.'},
- {id:'period',name:'Zhang et al. (2026) · Periodisierungsvergleich',url:'https://pubmed.ncbi.nlm.nih.gov/41869632/',claim:'Lineare und wellenförmige Periodisierung liefern insgesamt ähnliche Ergebnisse; die konkrete 12-Wochen-Struktur ist eine Trainerheuristik.'}
+ {id:'period',name:'Kletterspezifische Krafttrainingsübersicht (2024)',url:'https://pubmed.ncbi.nlm.nih.gov/38240903/',claim:'Trainingshäufigkeit, Intensität und Gesamtbelastung sind wichtige Stellgrößen; das flexible 26-Reiz-Modell ist ein Planungsheuristik, keine klinisch validierte Periodisierung.'}
 ];
 const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
 const valid=(v)=>v!==''&&v!==null&&v!==undefined&&Number.isFinite(Number(v));
@@ -26,14 +26,86 @@ const n=(v,fallback=null)=>valid(v)?Number(v):fallback;
 function parse(d){return new Date(String(d)+'T12:00:00');}
 function span(a,b){return Math.round((parse(a)-parse(b))/MS);}
 function plus(d,days){const x=parse(d);x.setDate(x.getDate()+days);return [x.getFullYear(),String(x.getMonth()+1).padStart(2,'0'),String(x.getDate()).padStart(2,'0')].join('-');}
-function phase(date,settings={}){
- const start=/^\d{4}-\d\d-\d\d$/.test(settings.blockStart||'')?settings.blockStart:date;
- const elapsed=Math.max(0,span(date,start));const cycle=Math.floor(elapsed/84)+1;
- const week=Math.floor(elapsed%84/7)+1;const day=elapsed%7+1;
- let key=week<=4?'base':week<=8?'strength':week<=11?'transfer':'test';
- const deload=week===4||week===8;const info=PHASES[key];
- return {...info,key,week,day,cycle,deload,progress:(week-1)/12,remaining:84-(elapsed%84),start:plus(start,(cycle-1)*84),end:plus(start,cycle*84-1),nextDeload:[4,8,12].find(w=>w>=week)||12};
+/* Der Block schreitet nach absolvierten Schlüsselreizen voran, NICHT mit Kalenderwochen. */
+const KEY_ROTATION=['max_limit','finger_volume','max_transfer'];
+const KEY_LABELS={max_limit:'Finger-MAX + 50°-Limit',finger_volume:'Finger-Volumen + Zugkraft',max_transfer:'50°-Limit / Power-Transfer'};
+function keySessions(state, date, includeToday=false, useAllHistory=false){
+ const from=useAllHistory?'0000-01-01':(state?.settings?.rollingStart||state?.settings?.blockStart||'0000-01-01');
+ const rows=[];
+ for(const [day,byId] of Object.entries(state?.logs||{})){
+  if(day<from || (includeToday?day>date:day>=date))continue;
+  for(const log of Object.values(byId||{})){
+   if(!log||log.status!=='done')continue;
+   const actual=log.actualType||log.snapshot?.type||'other';
+   if(!['kraft','boulder'].includes(actual))continue;
+   const exercises=Array.isArray(log.exerciseEntries)?log.exerciseEntries:[];
+   const high=exercises.filter(e=>['finger','pull','boulder','power'].includes(e.category)&&e.stress!=='low');
+   // When actual exercises exist, they override the original schedule. No phantom sessions.
+   if(exercises.length&&!high.length)continue;
+   if(!exercises.length&&Number(log.rpe)<6)continue;
+   const planned=log.plannedSnapshot?.templateId||log.snapshot?.templateId;
+   let role=null;
+   if(['max_limit','finger_volume','max_transfer'].includes(planned)&&
+       (exercises.length===0 || (planned==='finger_volume'&&high.some(e=>e.category==='finger')) ||
+         (planned==='max_transfer'&&high.some(e=>['boulder','power'].includes(e.category))) ||
+         (planned==='max_limit'&&high.some(e=>['finger','pull'].includes(e.category)))))role=planned;
+   if(!role){
+     if(high.some(e=>e.category==='boulder'||e.category==='power'))role='max_transfer';
+     else if(high.some(e=>e.category==='finger'&&/repeat|density|volume|low.intensity/i.test(e.name||'')))role='finger_volume';
+     else role='max_limit';
+   }
+   rows.push({date:day,role,rpe:Number(log.rpe)||0});
+  }
+ }
+ return rows.sort((a,b)=>a.date.localeCompare(b.date));
 }
+function phase(date,settings={},state={}){
+ const exposures=keySessions(state,date,true).length;
+ const cycle=Math.floor(exposures/26)+1, index=exposures%26;
+ const key=index<6?'base':index<18?'strength':index<24?'transfer':'test';
+ const deload=[5,11,17,23].includes(index);
+ const stageSize=key==='base'?6:key==='strength'?12:key==='transfer'?6:2;
+ const stageStart=key==='base'?0:key==='strength'?6:key==='transfer'?18:24;
+ const info=PHASES[key];
+ return {...info,key,cycle,week:Math.min(12,Math.floor(index/2)+1),day:1,deload,progress:index/26,
+  exposures,index,stageDone:index-stageStart,stageSize,remaining:26-index,
+  start:settings.rollingStart||settings.blockStart||date,end:null,nextDeload:'nach etwa 6 Schlüsselreizen'};
+}
+function nextSession(state,date){
+ const keys=keySessions(state,date,true,true);
+ const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
+ // Auch bereits vorgemerkte ZUKÜNFTIGE Termine berücksichtigen, aber niemals als absolvierte Reize zählen.
+ for(const [day,ex] of Object.entries(state?.exceptions||{})){
+  if(day>=date||day<today)continue;
+  for(const entry of ex?.added||[]){
+   const role=entry.templateId==='board_volume'?'max_transfer':entry.templateId;
+   if(!KEY_ROTATION.includes(role))continue;
+   const status=state?.logs?.[day]?.[entry.id]?.status;
+   if(['done','skipped','moved'].includes(status))continue;
+   keys.push({date:day,role,rpe:0,provisional:true});
+  }
+ }
+ keys.sort((a,b)=>a.date.localeCompare(b.date));
+ const last=keys.at(-1)||null;
+ const settingDays=Math.max(1,Math.min(5,Number(state?.settings?.recoveryDays)||2));
+ const earliest=last?plus(last.date,settingDays+1):date;
+ const readyBySpacing=date>=earliest;
+ const role=last?KEY_ROTATION[(KEY_ROTATION.indexOf(last.role)+1)%3]:'max_limit';
+ const checkin=state?.checkins?.[date]||{};
+ const r=readiness(state,date,'kraft');
+ const painOrFatigue=['protect','recovery'].includes(r.level);
+ const noTraining=checkin.sessionWish==='off';
+ const ready=readyBySpacing&&!painOrFatigue&&!noTraining;
+ const reasons=[];
+ if(last) reasons.push(`${last.provisional?'Bereits vorgemerkter':'Letzter absolvierter'} Schlüsselreiz: ${last.date} (${KEY_LABELS[last.role]}).`);
+ else reasons.push('Noch kein vergleichbarer Schlüsselreiz in diesem flexiblen Plan dokumentiert.');
+ if(!readyBySpacing)reasons.push(`${settingDays} volle Erholungstage nach einem Schlüsselreiz vorgesehen; frühestens ${earliest}.`);
+ else reasons.push('Mindestabstand seit dem letzten Schlüsselreiz erreicht; Tagesform und Aufwärmen entscheiden über die Freigabe.');
+ if(painOrFatigue)reasons.push('Aktuelle Beschwerden oder deutliche Ermüdung: keinen schweren Schlüsselreiz einplanen.');
+ if(noTraining)reasons.push('Dein Wunsch für heute: trainingsfrei.');
+ return {templateId:role,title:KEY_LABELS[role],last,earliest,ready,readyBySpacing,level:r.level,reasons,daysBetween:settingDays};
+}
+
 function history(state,date,days=42){const result=[];const logs=state.logs||{};
  for(const [day,map] of Object.entries(logs))if(day<date && span(date,day)<=days && span(date,day)>0){
   for(const [id,log] of Object.entries(map||{}))if(log&&log.status==='done'){
@@ -174,28 +246,29 @@ function progression(state,date,metric,opts={}){
  return {value:base,change,confidence:matched.length>=3?'mittel':'eingeschränkt',message,plateau,reason:qualified?'zwei vergleichbare erfolgreiche Einheiten':'keine ausreichende Bestätigung',n:matched.length};
 }
 const stepsBySlot={
- max_limit: {base:'Kraftbasis A',strength:'Maximalkraft A',transfer:'Kraft erhalten & Transfer',test:'Kraftdiagnostik A'},
- max_transfer:{base:'Kraftbasis B',strength:'Maximalkraft B',transfer:'Explosiver Board-Transfer',test:'Technik & Vergleich'},
+ max_limit: {base:'Finger-MAX + 50°-Limit',strength:'Finger-MAX (schwer)' ,transfer:'Kraft erhalten & Transfer',test:'Kraftdiagnostik A'},
+ finger_volume:{base:'Finger-Volumen & Zugkraft',strength:'Finger-Volumen & Zugkraft',transfer:'Kraftkapazität erhalten',test:'Reduziertes Finger-Volumen'},
+ max_transfer:{base:'50°-Limit / Power',strength:'50°-Limit / Power',transfer:'Explosiver Board-Transfer',test:'Technik & Vergleich'},
  board_volume:{base:'Technik & Volumen',strength:'Schwere Boulderqualität',transfer:'Limit-Bouldern & Power',test:'Boulder-Benchmark'},
  intervals:{base:'Schwellenintervalle',strength:'VO₂max-Intervalle',transfer:'Lauferhaltung',test:'Lockere Intervalle'},
  easy_run:{base:'Grundlagenausdauer',strength:'Lockerer Lauf',transfer:'Regenerativer Lauf',test:'Kurzer ruhiger Lauf'},
  prehab:{base:'Schulter & Antagonisten',strength:'Schulterstabilität',transfer:'Stabilität & Mobilität',test:'Aktive Regeneration'}
 };
 function workout(base,state,date){
- const b=structuredClone(base),p=phase(date,state.settings||{}),plan=decision(state,date,b.type),a=plan.readiness;
+ const b=structuredClone(base),p=phase(date,state.settings||{},state),plan=decision(state,date,b.type),a=plan.readiness;
  const k=b.templateId;
  if(!k||b.origin==='custom'||b.type==='rest'||!state.settings?.adaptiveEnabled)return b;
  const slot=stepsBySlot[k];if(!slot)return b;
- const info=[`Block ${p.cycle} · Woche ${p.week}/12 · ${p.name}`,p.goal];const notes=[...a.reasons,...plan.why];
+ const info=[`Zyklus ${p.cycle} · Schlüsselreiz ${p.index+1}/26 · ${p.name}`,p.goal];const notes=[...a.reasons,...plan.why];
  const dayPhase=p.deload?'deload':p.key;let level=a.level;
- if(p.deload){notes.unshift('Geplante Entlastungswoche: Umfang bewusst deutlich reduziert');if(level==='normal')level='reduced';}
+ if(p.deload){notes.unshift('Entlastung nach mehreren Schlüsselreizen: heute Volumen reduzieren, nicht kalendarisch festgelegt');if(level==='normal')level='reduced';}
  if(plan.strategy==='reduzieren'||plan.strategy==='wiedereinstieg')if(level==='normal')level='reduced';
  if(plan.strategy==='pause'&&level!=='protect')level='recovery';
- const boardChoice=state.settings.boardChoice||'both';
+ const boardChoice=state.settings.boardChoice||'home';
  const weak=plan.focus;
  const weaknessDrill={finger:'3 × 3 kontrollierte Einzelzüge an moderaten kleinen Griffen; keine Schmerzprovokation.',power:'4 × 1–2 explosive Einzelzüge an guten Griffen, lange Pausen und kein Technikverlust.',tension:'3 × 4 präzise, kontrollierte Züge an steiler Wand mit aktivem Fußdruck.',feet:'4 × 2–3 kontrollierte Sequenzen mit bewusst gesetzten Füßen und möglichst leisen Tritten.',pull:'3 × 3 saubere Zugfolgen an guten Griffen, volle Erholung; keine zusätzliche Maximallast.',tactics:'3 Projektversuche mit expliziten Pausen und Beta-Notizen.',coordination:'3 × 3 koordinative Zugfolgen mit sicheren Griffen und hochwertiger Ausführung.'}[weak]||'3 × 4 technisch saubere, abwechslungsreiche Boulderzüge; keinen Defizit-Schwerpunkt erzwingen.';
- const board=boardChoice==='moon'?'Moonboard':boardChoice==='kilter'?'Kilterboard':boardChoice==='none'?'Wand':'Moonboard oder Kilterboard';
- const edge=Number(state.settings.edgeDepth)||15;
+ const board=boardChoice==='moon'?'Moonboard 40°':boardChoice==='kilter'?'Kilterboard 40°':boardChoice==='outdoor'?'Outdoor-Fels (30–60°)': 'eigene 50°-Wand (3 × 2 m)';
+ const edge=Number(state.settings.edgeDepth)||12;
  const method=state.settings.fingerMethod==='hang'?'Hangboard-Hangs':'No-Hang-Pickups';
  const key=`${state.settings.fingerMethod||'nohang'}/${edge}/5/half`;
  const finger=progression(state,date,'finger',{protocol:key}),pull=progression(state,date,'pullup',{reps:p.key==='base'?4:3});
@@ -242,10 +315,23 @@ function workout(base,state,date){
    duration=65;
    add('Standardisierter Vergleich','Nach gutem Aufwärmen 2–3 kontrollierte Arbeitsversuche im exakt gleichen Finger-Protokoll. Keine Grenzversuche in Schmerz hinein.');
    add('Kraftvergleich',fingerIntro+'Wiederhole das letzte dokumentierte, vergleichbare Testprotokoll. '+finger.message);
-   add('Abschluss','Vollständigen Log speichern; nächster 12-Wochen-Zyklus beginnt danach.');
+   add('Abschluss','Vergleichswerte sichern. Der nächste Trainingsblock richtet sich nach tatsächlich absolvierten Einheiten und Regeneration, nicht nach einem Stichtag.');
   }
   if(stagnation&&level==='normal')notes.push('Wiederholte schwierige Sätze erkannt: nach diesem Teilblock gegebenenfalls Übung oder Reiz anpassen, nicht blind Last erhöhen');
   add('Trainingstagebuch','Lasten NUR mit Griffart, Leistentiefe, Hold-Zeit und Methode vergleichen; Pull-up-Last mit Wiederholungen, RPE und Qualität festhalten.');
+ }else if(k==='finger_volume'){
+  add('Aufwärmen','20 min progressiv: leichte Züge an der 50°-Wand, Schulterkontrolle, zunehmend belastete Finger-Pickups.');
+  if(level==='reduced'||p.deload){
+   duration=55;
+   add('Finger-Kapazität · reduziert','2–3 × 10 s submaximale Pickups an definierter Leiste, RPE 5–6; kein Versagen, 2–3 min Pause.');
+   add('Zugkraft erhalten','2 × 3 Weighted Pull-ups, RPE 6–7, nur bei schmerzfreier Schulter.');
+  }else{
+   duration=85;
+   add('Finger-Volumen / Querschnittsreiz',`4–5 × 8–12 s Pickups, ${edge} mm, Half-Crimp, kontrollierte ca. 70–80 % deiner vergleichbar gemessenen Maximalbelastung als STARTORIENTIERUNG, RPE 7–8, 2–3 min Pause; keine Wiederholungen bis zum Versagen.`);
+   add('Weighted Pull-ups','4 × 3–5 Wiederholungen, RPE 7–8, 3 min Pause. Hauptlast nur nach korrekter Schulterkontrolle erhöhen.');
+   add('Optionaler Technik-Transfer','10–15 min ruhige, kontrollierte Zugfolgen an der 50°-Wand, kein weiteres Limittraining.');
+  }
+  add('Dokumentation','Last, Leiste, Griffart, Haltedauer, Sätze, RPE und tatsächliche Wiederholungen festhalten.');
  }else if(k==='board_volume'){
   add('Aufwärmen','20–25 min über mehrere Griffarten und Schwierigkeiten; kein Sprung direkt auf Maximalzüge.');
   if(dayPhase==='deload'||level==='reduced'){duration=55;add('Qualität statt Ermüdung',`20–25 min ${board}, Boulder klar unter persönlichem Limit, lange Pausen.`);}
@@ -277,10 +363,10 @@ function workout(base,state,date){
  const reduction=level==='reduced'||p.deload;
  b.title=title;b.duration=duration;b.steps=steps;
  fitTime(b,plan.minutes,notes);
- b.description=`${p.short} · Woche ${p.week}/12${p.deload?' · Entlastung':''}. ${p.goal}.`;
+ b.description=`${p.short} · Schlüsselreiz ${p.index+1}/26${p.deload?' · Entlastung':''}. Ziel: Outdoor 8A → 8B. ${p.goal}.`;
  b.adaptive={level,coachStrategy:plan.strategy,diagnosis:plan.diagnosis,coachMode:plan.mode,coachFocus:plan.focus,reasons:notes,progression:finger.change>0||pull.change>0,confidence:a.confidence,phase:p,hasCheckin:a.hasCheckin,info,stimulus:dayPhase,sourceIds:['climb_review','autoreg','load','dynamic_rct']};
  return b;
 }
-root.PeakCoach={VERSION:'7.0',phase,readiness,history,progression,boardTrend,diagnosis,decision,workout,SOURCES};
+root.PeakCoach={VERSION:'8.0',phase,readiness,history,keySessions,nextSession,progression,boardTrend,diagnosis,decision,workout,SOURCES};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.PeakCoach;
 })(typeof window!=='undefined'?window:globalThis);
