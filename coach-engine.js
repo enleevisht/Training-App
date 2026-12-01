@@ -72,6 +72,7 @@ function phase(date,settings={},state={}){
   start:settings.rollingStart||settings.blockStart||date,end:null,nextDeload:'nach etwa 6 Schlüsselreizen'};
 }
 function nextSession(state,date){
+ if(state?.settings?.planMode==='rude' && root.PeakRude)return root.PeakRude.next(state,date,readiness(state,date,'kraft'));
  const keys=keySessions(state,date,true,true);
  const now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
  // Auch bereits vorgemerkte ZUKÜNFTIGE Termine berücksichtigen, aber niemals als absolvierte Reize zählen.
@@ -255,6 +256,21 @@ const stepsBySlot={
  prehab:{base:'Schulter & Antagonisten',strength:'Schulterstabilität',transfer:'Stabilität & Mobilität',test:'Aktive Regeneration'}
 };
 function workout(base,state,date){
+ if(state?.settings?.planMode==='rude'&&base.templateId==='rude_accessory'&&root.PeakRude){
+  const b=structuredClone(base);b.steps=root.PeakRude.spec.accessory.exercises.map(x=>[x.exercise,root.PeakRude.format(x)]);return b;
+ }
+ if(state?.settings?.planMode==='rude'&&['rude_a','rude_b'].includes(base.templateId)&&root.PeakRude){
+  const role=base.templateId==='rude_a'?'A':'B',p=root.PeakRude.sample(date,role,state.settings);
+  const b=structuredClone(base);b.title=p.title;b.description=p.description;b.steps=p.steps;b.duration=p.duration;
+  b.rudePlan={source:p.source,week:p.week,phase:p.phase,role,originalExerciseCount:p.raw_exercises.length};
+  const current=readiness(state,date,b.type);
+  if(['protect','recovery'].includes(current.level)){
+   b.adaptive={level:'protect',reasons:['Schmerz/Ermüdung erfordert Prüfung vor Training. Originalplan bleibt darunter unverändert dokumentiert.']};
+   b.steps=[['NICHT ALS MAXIMALKRAFT FREIGEGEBEN','Finger-/Schulterschmerzen oder ausgeprägte Erschöpfung: schwere Reize aussetzen. Die untenstehenden Originalübungen sind keine heutige Belastungsfreigabe.'],...p.steps];
+  }else b.adaptive={level:'normal',reasons:['Original-Rude-Plan unverändert. Belastung im standardisierten Protokoll und nach Tagesform steuern.']};
+  return b;
+ }
+
  const b=structuredClone(base),p=phase(date,state.settings||{},state),plan=decision(state,date,b.type),a=plan.readiness;
  const k=b.templateId;
  if(!k||b.origin==='custom'||b.type==='rest'||!state.settings?.adaptiveEnabled)return b;

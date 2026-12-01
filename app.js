@@ -1,10 +1,14 @@
-/* PeakPlan v8 — flexibler Outdoor-8A/8B-Coach ohne feste Wochentage. */
+/* PeakPlan v9 — RUDE 2027: Originalplan mit rollierender Terminvergabe. */
 'use strict';
 
 const WEEKDAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
 const TYPES = {kraft:'Kraft',boulder:'Bouldern',run:'Laufen',prehab:'Prehab',rest:'Regeneration',other:'Sonstiges'};
 const KIND_COLORS = {kraft:'purple',boulder:'lime',run:'blue',prehab:'orange',rest:'',other:''};
 const TEMPLATES = {
+  rude_a:{name:'RUDE · Einheit A',type:'kraft',duration:105,description:'Exakte Phase-A-Einheit aus dem RUDE-18-Wochen-Plan.',steps:[]},
+  rude_b:{name:'RUDE · Einheit B',type:'boulder',duration:105,description:'Exakte Phase-B-Einheit aus dem RUDE-18-Wochen-Plan.',steps:[]},
+  rude_accessory:{name:'RUDE · Antagonisten',type:'prehab',duration:50,description:'Die ergänzende Antagonisteneinheit aus dem RUDE-Plan.',steps:[]},
+  rude_easy_run:{name:'RUDE · Lockerer Lauf',type:'run',duration:40,description:'Optional 30–45 Minuten locker im Sprechtempo.',steps:[['Lockerer Lauf','30–45 Minuten locker · RPE 3–4 · nicht auf Kosten der Kraftschlüsseleinheiten']]},
   max_limit: {
     name:'Finger-MAX + Limit-Bouldern 50°', type:'kraft',duration:100,
     description:'Qualität vor Volumen. Zuerst gezieltes Aufwärmen, danach Maximalkraft und kurze harte Boulder.',
@@ -91,9 +95,9 @@ const DEFAULT_WEEK = [
   {template:'easy_run',time:'10:00'}
 ];
 
-function initialState(){return {version:1,week:structuredClone(DEFAULT_WEEK),exceptions:{},logs:{},settings:{alertMinutes:60,exportDays:90,reminderRelease:2,adaptiveEnabled:true,blockStart:dateKey(new Date()),rollingStart:dateKey(new Date()),scheduleMode:'rolling',recoveryDays:2,trainingTime:'18:00',boardChoice:'home',weakness:'tension',coachMode:'auto',fingerMethod:'nohang',edgeDepth:12,lastIcsSignature:"",lastIcsAt:"",lastIcsCount:0},checkins:{},customExercises:[],createdAt:new Date().toISOString()};}
+function initialState(){return {version:1,week:structuredClone(DEFAULT_WEEK),exceptions:{},logs:{},settings:{alertMinutes:60,exportDays:90,reminderRelease:2,adaptiveEnabled:true,blockStart:dateKey(new Date()),rollingStart:dateKey(new Date()),scheduleMode:'rolling',planMode:'rude',rudeStart:'2026-12-01',rudeTarget:'2027-04-05',recoveryDays:2,trainingTime:'18:00',boardChoice:'home',weakness:'tension',coachMode:'auto',fingerMethod:'nohang',edgeDepth:12,lastIcsSignature:"",lastIcsAt:"",lastIcsCount:0},checkins:{},customExercises:[],createdAt:new Date().toISOString()};}
 /* v3: Lokaler, transparenter Adaptionsalgorithmus. Keine Cloud, keine Black-Box-Prognose. */
-const ADAPTIVE_VERSION = 8;
+const ADAPTIVE_VERSION = 9;
 function historyBefore(date,days=28){
   const start=plusDays(date,-days);
   return Object.entries(state.logs).flatMap(([d,byId])=>{
@@ -151,6 +155,13 @@ function adaptiveTag(s){
   return `<span class="pill ${cl}">${txt}</span>`;
 }
 function phaseCard(date){
+ if(state.settings.planMode==='rude'){
+  const p=PeakRude.stage(date,state.settings);
+  return `<section class="panel coach-panel"><div class="between"><div><div class="eyebrow">ZIELPROJEKT · RUDE 8B+ · VAL DAONE</div><h2 style="margin:7px 0">${esc(p.name)}</h2></div><span class="pill ${p.deload?'orange':'lime'}">Woche ${p.week}/18</span></div>
+  <div class="phase-bar"><div style="width:${Math.min(100,Math.round(p.week/18*100))}%"></div></div>
+  <p class="hint" style="margin:10px 0 8px">Originalplan: 18 Wochen · Start ${esc(state.settings.rudeStart)} · Zieltermin ${esc(p.target)} (zunächst angenommen). Einheiten A und B nach Originalvorgabe, aber an frei wählbaren Tagen. ${p.deload?'Diese Woche ist im Originalplan als Entlastung markiert.':''}</p>
+  <button class="button small quiet" data-action="open-coach" data-date="${date}">Exakte Übungen und Steuerung ↗</button></section>`;
+ }
  const p=PeakCoach.phase(date,state.settings,state), r=PeakCoach.readiness(state,date,'kraft');
  return `<section class="panel coach-panel"><div class="between"><div><div class="eyebrow">LANGFRISTIGES ZIEL · OUTDOOR 8A → 8B</div><h2 style="margin:7px 0">${esc(p.name)}</h2></div><span class="pill ${p.deload?'orange':'lime'}">${p.stageDone} / ${p.stageSize} Reize</span></div>
  <div class="phase-bar"><div style="width:${Math.round(100*(p.stageDone/p.stageSize))}%"></div></div>
@@ -160,6 +171,10 @@ function phaseCard(date){
 }
 
 function coachInsight(date){
+ if(state.settings.planMode==='rude'){
+  const p=PeakRude.stage(date,state.settings), c=PeakCoach.nextSession(state,date);
+  return `<section class="panel coach-insight"><div class="eyebrow">RUDE · ORIGINALPLAN & ANPASSUNG</div><h2 style="font-size:18px;margin:7px 0">${esc(c.title)}</h2><p class="hint">${esc(c.reasons.join(' '))} Der Originalplan bleibt die Referenz. Bei Planabweichungen zählt dein tatsächlich dokumentiertes Training; keine automatische Übungssubstitution.</p><p class="hint">${[1,4,8,12].includes(p.week)?'Diagnostikwoche: 15-mm-M5 je Hand, 10-mm-M5 erst nach Eingewöhnung, Front Lever, Referenz-Crux/Hook; Weighted-Pull-up-3RM in Woche 1/8/12. Tests ersetzen Arbeitssätze und werden verteilt.':'Standardisierte M5-Werte und projektbezogene Versuche dokumentieren. Eine nicht verifizierte Rude-Replik nicht als echtes Projekt simulieren.'}</p><button class="button small quiet" data-action="open-coach" data-date="${date}">Originalübungen A/B ansehen ↗</button></section>`;
+ }
  const plan=PeakCoach.decision(state,date,'kraft');
  const names={beibehalten:'Plan beibehalten',reduzieren:'Dosis reduzieren',wiedereinstieg:'Kontrollierter Wiedereinstieg',schutz:'Belastung schützen',pause:'Heute Pause respektieren'};
  return `<section class="panel coach-insight"><div class="between"><div><div class="eyebrow">COACH-ENTSCHEIDUNG · ${esc(niceDate(date,true))}</div><h2 style="font-size:18px;margin:7px 0">${esc(names[plan.strategy]||'Plan prüfen')}</h2></div><span class="pill ${plan.strategy==='beibehalten'?'lime':'orange'}">${plan.mode==='auto'?'Auto':'Manuell'}</span></div>
@@ -167,6 +182,16 @@ function coachInsight(date){
  <button class="button small quiet" style="margin-top:12px" data-action="open-coach" data-date="${date}">Entscheidung erklären ↗</button></section>`;
 }
 function openCoach(date){
+ if(state.settings.planMode==='rude'){
+   const p=PeakRude.stage(date,state.settings), n=PeakCoach.nextSession(state,date),
+    a=PeakRude.sample(date,'A',state.settings),b=PeakRude.sample(date,'B',state.settings);
+   const explain=x=>`<div class="panel"><strong>${esc(x.title)}</strong>${stepList(x.steps)}</div>`;
+   modal=`<h2>RUDE 2027 · Originaltrainingsplan</h2><p class="modal-sub">Woche ${p.week}/18 · ${esc(p.name)} · Zieltermin ${esc(p.target)}</p>
+    <div class="panel"><p class="hint">Der Plan entspricht den A-/B-Einheiten aus der vereinbarten Datei PeakPlan_RUDE_2027.json. Sätze, Wiederholungen, Hold-Zeiten, RPE/M5 und Pausen werden separat gezeigt. Originalplan und tatsächlich absolvierte Übungen bleiben unterscheidbar.</p>
+    <p class="hint">Nächster Reiz: <strong>${esc(n.title)}</strong> · frühestens ${esc(n.earliest)}. Zwei volle Regenerationstage sind Mindestabstand, nicht Pflichttermine. Nach Arbeit-/Familienpausen werden keine Doppeleinheiten nachgeholt.</p></div>
+    ${explain(a)}${explain(b)}<div class="panel"><strong>Regeln aus dem Originalplan</strong><p class="hint">Bei allen sauberen Sätzen und RPE ≤ 8: nächste vergleichbare Last +1 bis +1,25 kg. Bei RPE 9: halten. Bei mehrfachen Fehlschlägen: −5 bis −10 %. Nur nach aktualisiertem, standardisiertem M5 testen/skalieren. Deload: Wo. 4/8/12 (ca. 55 % Umfang), Wo. 16 reduziert (75 %). Taper in den letzten zwei Wochen. Kein fußloses Campusboard; Schmerz vor Leistung.</p><p class="hint">Rude-Replik zunächst generische Simulation, keine verifizierte Griff-/Bewegungsreplik. Der Originalplan ersetzt keine medizinische Freigabe bei anhaltenden Schulterbeschwerden.</p></div>
+    <div class="modal-footer"><button class="button primary" data-action="close-modal">Schließen</button></div>`;render();return;
+ }
  const p=PeakCoach.phase(date,state.settings,state), a=PeakCoach.readiness(state,date,'kraft'),plan=PeakCoach.decision(state,date,'kraft');
  modal=`<h2>Dein Trainingscoach</h2><p class="modal-sub">Transparente Heuristik · Zyklus ${p.cycle} · ${p.index}/26 Schlüsselreize</p>
  <div class="panel coach-panel"><strong>${esc(p.name)}</strong><p class="hint" style="margin:8px 0">${esc(p.goal)}. ${esc(p.emphasis)}.</p><p class="hint">Flexibler Block seit ${esc(p.start)} · Übergänge durch absolvierte Schlüsselreize, nicht durch Kalendertage. Pausen werden nicht automatisch nachgeholt.</p></div>
@@ -224,7 +249,7 @@ function getSessions(date){
  for(const entry of ex.added||[]){
   const raw={...clone(entry),origin:entry.origin||'custom'};
   const saved=state.logs[date]?.[raw.id];
-  result.push(saved?.status==='done'?(saved.plannedSnapshot||saved.snapshot||raw):(raw.origin==='coach'?adaptedProgram(raw,date):raw));
+  result.push(saved?.status==='done'?(saved.plannedSnapshot||saved.snapshot||raw):(raw.origin==='coach'?{...adaptedProgram(raw,date),date}:raw));
  }
  return result.sort((a,b)=>String(a.time).localeCompare(String(b.time)));
 }
@@ -250,7 +275,7 @@ async function writeState(){
 }
 function safeState(data){
   if(!data||typeof data!=='object'||data.version!==1||!Array.isArray(data.week)||data.week.length!==7)throw new Error('Ungültige oder inkompatible Sicherungsdatei.');
-  return {version:1,week:data.week.map((w,i)=>({template:TEMPLATES[w?.template]?w.template:DEFAULT_WEEK[i].template,time:/^\d\d:\d\d$/.test(w?.time)?w.time:DEFAULT_WEEK[i].time})),exceptions:data.exceptions&&typeof data.exceptions==='object'?data.exceptions:{},logs:data.logs&&typeof data.logs==='object'?data.logs:{},settings:{blockStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.blockStart||'')?data.settings.blockStart:dateKey(new Date()),rollingStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rollingStart||'')?data.settings.rollingStart:dateKey(new Date()),scheduleMode:'rolling',recoveryDays:[2,3,4].includes(Number(data.settings?.recoveryDays))?Number(data.settings.recoveryDays):2,trainingTime:/^\d\d:\d\d$/.test(data.settings?.trainingTime||'')?data.settings.trainingTime:'18:00',boardChoice:['moon','kilter','outdoor','home'].includes(data.settings?.boardChoice)?data.settings.boardChoice:'home',weakness:['finger','pull','power','tension','footwork','feet','coordination','tactics'].includes(data.settings?.weakness)?data.settings.weakness:'tension',coachMode:data.settings?.coachMode==='manual'?'manual':'auto',fingerMethod:['nohang','hang'].includes(data.settings?.fingerMethod)?data.settings.fingerMethod:'nohang',edgeDepth:[6,8,10,12,15,20].includes(Number(data.settings?.edgeDepth))?Number(data.settings.edgeDepth):12,alertMinutes:data.settings?.reminderRelease===2&&[0,15,30,60,120].includes(Number(data.settings?.alertMinutes))?Number(data.settings?.alertMinutes):60,exportDays:[30,90,180].includes(Number(data.settings?.exportDays))?Number(data.settings?.exportDays):90,reminderRelease:2,adaptiveEnabled:data.settings?.adaptiveEnabled!==false,lastIcsSignature:String(data.settings?.lastIcsSignature||""),lastIcsAt:String(data.settings?.lastIcsAt||""),lastIcsCount:Number(data.settings?.lastIcsCount||0)},checkins:data.checkins&&typeof data.checkins==='object'&&!Array.isArray(data.checkins)?data.checkins:{},customExercises:Array.isArray(data.customExercises)?data.customExercises.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&x.id.startsWith('own-')).slice(0,250):[],createdAt:data.createdAt||new Date().toISOString()};
+  return {version:1,week:data.week.map((w,i)=>({template:TEMPLATES[w?.template]?w.template:DEFAULT_WEEK[i].template,time:/^\d\d:\d\d$/.test(w?.time)?w.time:DEFAULT_WEEK[i].time})),exceptions:data.exceptions&&typeof data.exceptions==='object'?data.exceptions:{},logs:data.logs&&typeof data.logs==='object'?data.logs:{},settings:{blockStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.blockStart||'')?data.settings.blockStart:dateKey(new Date()),rollingStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rollingStart||'')?data.settings.rollingStart:dateKey(new Date()),scheduleMode:'rolling',planMode:data.settings?.planMode==='rolling'?'rolling':'rude',rudeStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeStart||'')?data.settings.rudeStart:'2026-12-01',rudeTarget:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeTarget||'')?data.settings.rudeTarget:'2027-04-05',recoveryDays:[2,3,4].includes(Number(data.settings?.recoveryDays))?Number(data.settings.recoveryDays):2,trainingTime:/^\d\d:\d\d$/.test(data.settings?.trainingTime||'')?data.settings.trainingTime:'18:00',boardChoice:['moon','kilter','outdoor','home'].includes(data.settings?.boardChoice)?data.settings.boardChoice:'home',weakness:['finger','pull','power','tension','footwork','feet','coordination','tactics'].includes(data.settings?.weakness)?data.settings.weakness:'tension',coachMode:data.settings?.coachMode==='manual'?'manual':'auto',fingerMethod:['nohang','hang'].includes(data.settings?.fingerMethod)?data.settings.fingerMethod:'nohang',edgeDepth:[6,8,10,12,15,20].includes(Number(data.settings?.edgeDepth))?Number(data.settings.edgeDepth):12,alertMinutes:data.settings?.reminderRelease===2&&[0,15,30,60,120].includes(Number(data.settings?.alertMinutes))?Number(data.settings?.alertMinutes):60,exportDays:[30,90,180].includes(Number(data.settings?.exportDays))?Number(data.settings?.exportDays):90,reminderRelease:2,adaptiveEnabled:data.settings?.adaptiveEnabled!==false,lastIcsSignature:String(data.settings?.lastIcsSignature||""),lastIcsAt:String(data.settings?.lastIcsAt||""),lastIcsCount:Number(data.settings?.lastIcsCount||0)},checkins:data.checkins&&typeof data.checkins==='object'&&!Array.isArray(data.checkins)?data.checkins:{},customExercises:Array.isArray(data.customExercises)?data.customExercises.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&x.id.startsWith('own-')).slice(0,250):[],createdAt:data.createdAt||new Date().toISOString()};
 }
 function sessionStart(date,s){
   const start=parseDate(date);
@@ -291,30 +316,31 @@ function toast(message){const old=document.querySelector('.toast');if(old)old.re
 
 function render(){
   const root=document.getElementById('app');
-  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v8</span></div></header>
+  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v9</span></div></header>
   ${view==='today'?renderToday():view==='calendar'?renderCalendar():view==='library'?renderLibrary():view==='progress'?renderProgress():renderSettings()}
   </div><nav class="nav"><div class="nav-inner">${navButton('today','⌂','Heute')}${navButton('calendar','▦','Kalender')}${navButton('library','▤','Übungen')}${navButton('progress','↗','Fortschritt')}${navButton('settings','⚙','Plan & Backup')}</div></nav>
   ${modal?`<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true" aria-label="Trainingsdetails">${modal}</section></div>`:''}`;
 }
 function navButton(k,icon,label){return `<button class="nav-button ${view===k?'active':''}" data-action="nav" data-view="${k}"><span class="nav-icon">${icon}</span>${label}</button>`;}
 function rollingSuggestion(date){
- const c=PeakCoach.nextSession(state,date), p=PeakCoach.phase(date,state.settings,state);
- const pending=getSessions(date).some(x=>['max_limit','finger_volume','max_transfer'].includes(x.templateId)&&!['done','skipped','moved'].includes(getLog(date,x.id)?.status));
+ const c=PeakCoach.nextSession(state,date), p=state.settings.planMode==='rude'?{short:PeakRude.stage(date,state.settings).name}:PeakCoach.phase(date,state.settings,state);
+ const pending=getSessions(date).some(x=>['max_limit','finger_volume','max_transfer','rude_a','rude_b'].includes(x.templateId)&&!['done','skipped','moved'].includes(getLog(date,x.id)?.status));
  const warning=!c.ready?`<p class="warning">${esc(c.reasons.slice(-1)[0])}</p>`:'';
  return `<section class="panel rolling-coach"><div class="between"><div><div class="eyebrow">DEIN NÄCHSTER SCHLÜSSELREIZ</div><h2 style="margin:6px 0 0">${esc(c.title)}</h2></div><span class="pill ${c.ready?'lime':'orange'}">${c.ready?'Möglich':'Erholung'}</span></div>
  <p class="hint" style="margin:9px 0">${esc(c.reasons.join(' '))} ${c.ready?'Bei fehlendem Tagescheck zunächst das Aufwärmen als Belastungstest nutzen.':''}</p>${warning}
- <p class="hint">Trainingsphase: ${esc(p.short)} · Ziel: Outdoor 8A / langfristig 8B, vor allem steile Boulder (30–60°).</p>
+ <p class="hint">Trainingsphase: ${esc(p.short)} · Ziel: ${state.settings.planMode==='rude'?'Rude 8B+ bis April 2027':'Outdoor 8A / langfristig 8B'}. Freie Terminwahl.</p>
  <div class="button-group" style="margin-top:13px">${pending?'<span class="pill lime">Schlüsseleinheit bereits vorgemerkt</span>':c.ready?`<button class="button primary" data-action="schedule-coach" data-date="${date}">Einheit für diesen Tag planen →</button>`:`<button class="button quiet" data-action="open-checkin" data-date="${date}">Tagesform prüfen</button>`}<button class="button quiet" data-action="free-log" data-date="${date}">Anders trainiert? Erfassen</button></div></section>`;
 }
 function optionalSuggestions(date){
+ if(state.settings.planMode==='rude')return `<div class="panel optional-training"><strong>Ergänzung aus dem RUDE-Originalplan · frei einteilbar</strong><p class="hint" style="margin:8px 0 12px">Antagonisten nach der Quelle, optionaler 30–45-Minuten-Lauf; keine verpflichtenden Wochentage. Zwei volle Regenerationstage zwischen A/B.</p><div class="button-group"><button class="button small quiet" data-action="schedule-optional" data-template="rude_accessory" data-date="${date}">+ Original-Antagonisten</button><button class="button small quiet" data-action="schedule-optional" data-template="rude_easy_run" data-date="${date}">+ Original lockerer Lauf</button><button class="button small quiet" data-action="schedule-optional" data-template="board_volume" data-date="${date}">+ Outdoor-Projekttag (Abweichung)</button></div></div>`;
  return `<div class="panel optional-training"><strong>Optional – ohne festen Wochentag</strong><p class="hint" style="margin:8px 0 12px">Leichte Ausgleichsarbeit oder Laufen nur, wenn sie deine Schlüsselreize nicht beeinträchtigen. Zusätzliche Trainingseinheiten werden nie automatisch in den Kalender eingetragen.</p><div class="button-group"><button class="button small quiet" data-action="schedule-optional" data-template="prehab" data-date="${date}">+ Schulter / Antagonisten</button><button class="button small quiet" data-action="schedule-optional" data-template="easy_run" data-date="${date}">+ Locker laufen</button><button class="button small quiet" data-action="schedule-optional" data-template="intervals" data-date="${date}">+ Laufintervalle</button><button class="button small quiet" data-action="schedule-optional" data-template="board_volume" data-date="${date}">+ Outdoor-Projekttag</button></div></div>`;
 }
 function addScheduledTemplate(date,templateId){
  const t=TEMPLATES[templateId];if(!t||!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date)){toast('Ungültige Einheit oder Datum.');return;}
- if(['max_limit','finger_volume','max_transfer','board_volume'].includes(templateId)){
+ if(['max_limit','finger_volume','max_transfer','board_volume','rude_a','rude_b'].includes(templateId)){
   const separation=Number(state.settings.recoveryDays)||2;
   const booked=Object.entries(state.exceptions||{}).flatMap(([day,ex])=>(ex.added||[]).map(x=>({day,x}))).filter(({day,x})=>
-   ['max_limit','finger_volume','max_transfer','board_volume'].includes(x.templateId)&&
+   ['max_limit','finger_volume','max_transfer','board_volume','rude_a','rude_b'].includes(x.templateId)&&
    !['done','skipped','moved'].includes(state.logs?.[day]?.[x.id]?.status)&&
    Math.abs(Math.round((parseDate(date)-parseDate(day))/86400000))<=separation);
   if(booked.length){toast('Zu nah an einer bereits vorgemerkten Schlüsseleinheit. Termin verschieben oder bestehende Einheit bearbeiten.');return;}
@@ -537,13 +563,14 @@ function exerciseSummary(entries){
 }
 function renderSettings(){
   return `<div class="eyebrow">OUTDOOR 8A → 8B · FLEXIBLER TRAININGSCOACH</div><h1 style="font-size:29px;margin:7px 0 0">Plan & Einstellungen</h1><p class="hint">Keine verpflichtenden Trainingstage. Der Coach empfiehlt die nächste Schlüsseleinheit auf Basis von tatsächlichen Belastungen und regenerationsabhängiger Freigabe. Du legst den Termin fest.</p>
-  <div class="section-head"><h2>Flexibler Coach v8</h2><button class="button small quiet" data-action="open-coach" data-date="${dateKey(new Date())}">Studien ↗</button></div>
+  <div class="section-head"><h2>Trainingsplan · RUDE 2027</h2><button class="button small quiet" data-action="open-coach" data-date="${dateKey(new Date())}">Studien ↗</button></div>
   ${phaseCard(dateKey(new Date()))}
   ${coachInsight(dateKey(new Date()))}
   <div class="panel"><div class="between"><div><strong>Trainingssteuerung aktiv</strong><div class="hint">Leistungsdaten, Tagesform und Zeitbudget; der Coach darf den Plan ausdrücklich beibehalten.</div></div><input style="width:auto;min-width:21px;height:23px" type="checkbox" aria-label="Adaptive Planung aktivieren" data-setting="adaptiveEnabled" ${state.settings.adaptiveEnabled?'checked':''}/></div>
+  <div class="panel"><div class="form-grid"><div class="field"><label>Aktiver Trainingsplan</label><select data-setting="planMode"><option value="rude" ${state.settings.planMode!=='rolling'?'selected':''}>RUDE 8B+ · Originalplan 18 Wochen</option><option value="rolling" ${state.settings.planMode==='rolling'?'selected':''}>Flexibler Outdoor-8B-Trainingscoach (v8)</option></select></div><div class="field"><label>RUDE-Start</label><input type="date" data-setting="rudeStart" value="${attr(state.settings.rudeStart||'2026-12-01')}" /></div><div class="field"><label>RUDE-Zieltermin (Annahme)</label><input type="date" data-setting="rudeTarget" value="${attr(state.settings.rudeTarget||'2027-04-05')}" /></div></div><p class="hint" style="margin:10px 0 0">Im RUDE-Modus werden die vereinbarten Übungen A/B inklusive Pausen, Griffgröße, Sätze und Intensität übernommen. Der Coach darf die Übungen nicht stillschweigend austauschen. RPE- und Sicherheitsanpassungen werden gesondert kenntlich gemacht. Kein starrer Wochentag.</p></div>
   <div class="form-grid" style="margin:15px 0"><div class="field"><label>Start flexibler Trainingsblock</label><input type="date" data-setting="rollingStart" value="${attr(state.settings.rollingStart)}" /></div><div class="field"><label>Board-Ausstattung</label><select data-setting="boardChoice"><option value="home" ${state.settings.boardChoice==='home'?'selected':''}>Eigene 50°-Wand (3 × 2 m)</option><option value="outdoor" ${state.settings.boardChoice==='outdoor'?'selected':''}>Outdoor / Fels</option><option value="moon" ${state.settings.boardChoice==='moon'?'selected':''}>Moonboard</option><option value="kilter" ${state.settings.boardChoice==='kilter'?'selected':''}>Kilterboard</option></select></div><div class="field"><label>Schwerpunkt bestimmen</label><select data-setting="coachMode"><option value="auto" ${state.settings.coachMode!=='manual'?'selected':''}>Automatisch · bei genügend Daten</option><option value="manual" ${state.settings.coachMode==='manual'?'selected':''}>Manuell festlegen</option></select></div><div class="field" ${state.settings.coachMode==='manual'?'':'style="display:none"'}><label>Manueller Technikfokus</label><select data-setting="weakness"><option value="tension" ${state.settings.weakness==='tension'?'selected':''}>Körperspannung</option><option value="finger" ${state.settings.weakness==='finger'?'selected':''}>Kleine Griffe</option><option value="power" ${state.settings.weakness==='power'?'selected':''}>Dynamik / Power</option><option value="feet" ${['footwork','feet'].includes(state.settings.weakness)?'selected':''}>Trittpräzision</option><option value="coordination" ${state.settings.weakness==='coordination'?'selected':''}>Koordination</option><option value="pull" ${state.settings.weakness==='pull'?'selected':''}>Zugkraft</option><option value="tactics" ${state.settings.weakness==='tactics'?'selected':''}>Taktik / Pausen</option></select></div><div class="field"><label>Fingerkraft-Methode</label><select data-setting="fingerMethod"><option value="nohang" ${state.settings.fingerMethod==='nohang'?'selected':''}>No-Hang / Pickup</option><option value="hang" ${state.settings.fingerMethod==='hang'?'selected':''}>Hangboard-Hangs</option></select></div><div class="field"><label>Leistentiefe</label><select data-setting="edgeDepth">${[6,8,10,12,15].map(n=>`<option value="${n}" ${Number(state.settings.edgeDepth)===n?'selected':''}>${n} mm</option>`).join('')}<option value="20" ${Number(state.settings.edgeDepth)===20?'selected':''}>20 mm</option></select></div></div>
   <div class="form-grid" style="margin:15px 0"><div class="field"><label>Volle Erholungstage zwischen Schlüsseleinheiten</label><select data-setting="recoveryDays">${[2,3,4].map(x=>`<option value="${x}" ${Number(state.settings.recoveryDays)===x?'selected':''}>${x} volle Tage</option>`).join('')}</select></div><div class="field"><label>Standard-Uhrzeit bei eigener Terminplanung</label><input type="time" data-setting="trainingTime" value="${attr(state.settings.trainingTime)}" /></div></div>
-  <p class="hint">Ziel: Outdoor 8A, langfristig 8B, mit starkem Fokus auf absolute Finger- und Zugkraft. Priorität: eigene 50°-Wand, Beastmaker 2000 (12/10/8/6 mm) und No-Hang-Pickups. Der Coach rotiert geeignete Schlüsselreize, aber nur nach absolvierten Trainingseinheiten, nicht an bestimmten Wochentagen. Zwei volle Erholungstage sind die anfängliche Mindestvorgabe, keine exakt belegte individuelle Regenerationsdauer. Schmerzhafte Finger-/Schulterbelastungen sind ausgeschlossen. Fortschritte werden nur bei identischem Messprotokoll verglichen; keine automatische Defizit-Erfindung.</p></div>
+  <p class="hint">Im RUDE-Modus steuern die vereinbarten 18 Wochen und A/B-Originaleinheiten das Training; die untenstehenden allgemeinen v8-Parameter sind nur für den alternativ auswählbaren flexiblen Coach relevant. Ziel: Outdoor 8A, langfristig 8B, mit starkem Fokus auf absolute Finger- und Zugkraft. Priorität: eigene 50°-Wand, Beastmaker 2000 (12/10/8/6 mm) und No-Hang-Pickups. Der Coach rotiert geeignete Schlüsselreize, aber nur nach absolvierten Trainingseinheiten, nicht an bestimmten Wochentagen. Zwei volle Erholungstage sind die anfängliche Mindestvorgabe, keine exakt belegte individuelle Regenerationsdauer. Schmerzhafte Finger-/Schulterbelastungen sind ausgeschlossen. Fortschritte werden nur bei identischem Messprotokoll verglichen; keine automatische Defizit-Erfindung.</p></div>
   <div class="section-head"><h2>Flexible Terminvergabe</h2></div>
   ${rollingSuggestion(dateKey(new Date()))}
   ${optionalSuggestions(dateKey(new Date()))}
@@ -580,6 +607,17 @@ function openSession(date,sid){
 }
 function planSuggestions(s){
  const namesByTemplate={max_limit:['No-Hang Pickup, 1 Arm','Weighted Pull-ups','Moonboard Limit-Bouldern'],max_transfer:['No-Hang Pickup, 1 Arm','Moonboard Limit-Bouldern'],intervals:['Threshold Intervals'],easy_run:['Easy Run'],board_volume:['Moonboard Limit-Bouldern','Kilterboard Limit-Bouldern'],prehab:['Face Pulls','Hollow Body Hold']};
+ if(['rude_a','rude_b'].includes(s.templateId)){
+   const names=PeakRude.sample(s.date||selectedDate,s.templateId==='rude_a'?'A':'B',state.settings).raw_exercises.flatMap(x=>{
+     if(x.exercise.startsWith('Pickup'))return ['No-Hang Pickup, 1 Arm'];
+     if(x.exercise==='Weighted Pull-ups')return ['Weighted Pull-ups'];
+     if(x.exercise==='Front Lever')return ['Front Lever Progressions'];
+     if(x.exercise.includes('Hook'))return ['Heel-Hook Drills','Toe-Hook Drills'];
+     if(/Crux|Hard Links|Schwerste Projektzüge|Projektversuche|Limitbouldern/i.test(x.exercise))return ['Spraywall Limit-Sequenzen'];
+     return [];
+   });
+   return [...new Set(names)].map(name=>exercises().find(x=>x.name===name)).filter(Boolean).map(x=>`<button type="button" class="button small quiet" data-action="suggest-exercise" data-id="${attr(x.id)}">+ ${esc(x.name)}</button>`).join('');
+ }
  const names=namesByTemplate[s.templateId]||[];
  return names.map(name=>exercises().find(x=>x.name===name)).filter(Boolean).map(x=>`<button type="button" class="button small quiet" data-action="suggest-exercise" data-id="${attr(x.id)}">+ ${esc(x.name)}</button>`).join('');
 }
@@ -760,6 +798,8 @@ function registerActions(){
       try{const file=el.files[0];if(file.size>5_000_000)throw new Error('Backup-Datei zu groß.');const data=JSON.parse(await file.text());const parsed=safeState(data);if(!confirm('Bestehende PeakPlan-Daten vollständig durch dieses Backup ersetzen?'))return;state=parsed;selectedDate=dateKey(new Date());calendarAnchor=selectedDate;view='today';updateState();toast('Backup eingelesen.');}
       catch(err){toast('Import fehlgeschlagen: '+err.message);}finally{el.value='';}return;
     }
+    if(el.dataset.setting==='planMode'&&['rude','rolling'].includes(el.value)){state.settings.planMode=el.value;updateState();toast('Aktiver Plan gewechselt; alte Protokolle bleiben erhalten.');return;}
+    if(['rudeStart','rudeTarget'].includes(el.dataset.setting)&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){state.settings[el.dataset.setting]=el.value;updateState();toast('RUDE-Datum aktualisiert. Zeitfenster und Taper prüfen.');return;}
     if(el.dataset.setting==='rollingStart'&&/^\d{4}-\d{2}-\d{2}$/.test(el.value)){state.settings.rollingStart=el.value;updateState();toast('Start des flexiblen Trainingsblocks gespeichert.');return;}
     if(['boardChoice','weakness','coachMode','fingerMethod','edgeDepth','recoveryDays','trainingTime'].includes(el.dataset.setting)){state.settings[el.dataset.setting]=['edgeDepth','recoveryDays'].includes(el.dataset.setting)?Number(el.value):el.value;updateState();toast('Trainingsprofil aktualisiert.');return;}
     if(el.dataset.setting==='adaptiveEnabled'){state.settings.adaptiveEnabled=el.checked;updateState();toast('Adaptive Planung '+(el.checked?'aktiviert.':'deaktiviert.'));return;}
