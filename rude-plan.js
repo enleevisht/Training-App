@@ -1,4 +1,4 @@
-/* PeakPlan v9 · Projekt RUDE 2027 · kodierte Fassung des Plans PeakPlan_RUDE_2027.json.
+/* PeakPlan v10 · Projekt RUDE 2027 · kodierte Fassung des Plans PeakPlan_RUDE_2027.json.
    Quelle: separater Rude-Chat. Originalwerte werden nicht ohne Kennzeichnung angepasst. */
 (function(root){
 'use strict';
@@ -75,12 +75,13 @@ const accessory=session('accessory','Antagonisten',[
  reps('Wrist Extensions',3,[15,20],rpe(6,7),60),
  reps('Dorsalflexion gegen Widerstand',3,[15,20],rpe(6,7),60)
 ]);
-const spec={schema:'peakplan.rude2027.builtin',id:'rude-2027',name:'Projekt RUDE 8B+',start_date:'2026-12-01',target_date:'2027-04-05',target_date_assumed:true,location:'Val Daone',min_full_recovery_days:2,phases,taper,accessory,rules:{deload_volume_factor:.55,reduced_week_16:.75,progression_kg:[1,1.25],increase_requires_all_sets_clean_and_RPE_at_most:8,hold_if_RPE:9,reduce_after_multiple_failed:[.05,.10],key_session_attempt_cap:16,no_footless_campus:true,stop_on_local_finger_or_shoulder_pain:true}};
+const microcycle=[{day:1,key:'A',label:'Einheit A',type:'key'},{day:2,key:'accessory',label:'Antagonisten',type:'accessory'},{day:3,key:'rest',label:'Ruhe',type:'rest'},{day:4,key:'B',label:'Einheit B',type:'key'},{day:5,key:'easy_run',label:'Lockerer Lauf',type:'optional'},{day:6,key:'rest',label:'Ruhe',type:'rest'}];
+const spec={schema:'peakplan.rude2027.builtin',id:'rude-2027',name:'Projekt RUDE 8B+',start_date:'2026-12-01',target_date:'2027-04-05',target_date_assumed:true,location:'Val Daone',min_full_recovery_days:2,phases,microcycle,taper,accessory,rules:{deload_volume_factor:.55,reduced_week_16:.75,progression_kg:[1,1.25],increase_requires_all_sets_clean_and_RPE_at_most:8,hold_if_RPE:9,reduce_after_multiple_failed:[.05,.10],key_session_attempt_cap:16,no_footless_campus:true,stop_on_local_finger_or_shoulder_pain:true}};
 const toUTC=(str)=>new Date(str+'T12:00:00Z').getTime();
 const delta=(a,b)=>Math.round((toUTC(a)-toUTC(b))/86400000);
 const plus=(date,n)=>new Date(toUTC(date)+n*86400000).toISOString().slice(0,10);
 function week(date,settings={}){const start=settings.rudeStart||spec.start_date;return Math.max(1,Math.min(18,Math.floor(delta(date,start)/7)+1));}
-function stage(date,settings={}){const wk=week(date,settings),p=phases.find(x=>wk>=x.weeks[0]&&wk<=x.weeks[1])||phases.at(-1),factor=p.deloadWeeks?.includes(wk)?spec.rules.deload_volume_factor:(p.reducedWeeks?.[wk]||1);return {...p,week:wk,deload:factor<1,factor,target:settings.rudeTarget||spec.target_date};}
+function stage(date,settings={}){const wk=week(date,settings),target=settings.rudeTarget||spec.target_date,days=delta(date,target),base=phases.find(x=>wk>=x.weeks[0]&&wk<=x.weeks[1])||phases.at(-1),p=days>=-14&&days<=0?phases.at(-1):base,factor=p.deloadWeeks?.includes(wk)?spec.rules.deload_volume_factor:(p.reducedWeeks?.[wk]||1);return {...p,week:wk,deload:factor<1,factor,target};}
 function format(ex){
  const d=[];
  if(ex.duration_minutes)d.push(ex.duration_minutes+' min');
@@ -101,7 +102,7 @@ function normalize(ex){return [ex.exercise,format(ex)];}
 function sample(date,role,settings={}){
  const p=stage(date,settings),target=settings.rudeTarget||spec.target_date,days=delta(date,target);
  let selected, label, factor=p.factor;
- if(p.id==='taper'){
+ if(delta(date,target)>=-14&&delta(date,target)<=0){
   const sorted=taper.slice().sort((a,b)=>a.day-b.day);
   selected=sorted.filter(x=>x.day<=days).at(-1)||sorted[0];
   // Bei Taper-Enddatum statt A/B den konkreten Zeitanker verwenden.
@@ -119,6 +120,12 @@ function sample(date,role,settings={}){
   return y;
  });
  const steps=reduced.map((x,i)=>[x.exercise,format(x)+(factor<1&&JSON.stringify(x)!==JSON.stringify(list[i])?` · Original ${format(list[i])}`:'')]);
+ if(role==='A'&&p.id!=='taper'&&steps[0]?.[0]==='Progressives Aufwärmen'){
+  const baseDuration=list[0].duration_minutes;
+  steps[0]=['Aufwärmen A · 25–30 min (später detailliert vereinbart)',
+   `5 min allgemein: 60 s Hampelmänner, 60 s Laufen, je 20 Armkreise, 20 Oberkörperrotationen, 20 Kniebeugen, je 20 Handgelenkskreise. 5 min Schulter: Theraband-Außenrotation 2×12/Seite, Scapular Push-ups 1×12, Band Pull-aparts 1×15, Scapular Pull-ups 1×6–8 (RPE 4–5). 5 min Finger: unterstützte Beastmaker-Henkel 2×10 s, große Leiste 2×7 s, 20 mm 2×7 s, 15 mm 1×5 s (20–30 s Pausen; Open Hand/Half Crimp). 10–15 min progressive Pickups je Hand; nur stufenweise belasten, keine Maxversuche. Bei 10 mm zuerst 50 % und 70 % des spezifischen M5, je 5 s; M5 nur nach aktuellem Vergleichstest. Dies konkretisiert die spätere Warm-up-Absprache (ursprüngliche tabellarische Kurzdauer ${baseDuration} min).`];
+ }
+
  if(factor<1)steps.push(['Entlastung / Umfang',`Sätze und Versuchszahlen gemäß vereinbartem Faktor auf ca. ${Math.round(factor*100)} % reduziert (auf volle Sätze/Versuche gerundet). Keine zusätzlichen Versuche.`]);
  steps.push(['Stoppregel','Lokale Finger- oder Schulterschmerzen: keine schweren Finger- oder Zugreize. Kein fußloses Campusboard. Keine M5-Last ohne standardisierten aktuellen Test.']);
  return {id:selected.id||role,role,title:label,name:p.name,week:p.week,phase:p.id,deload:p.deload,volume_factor:factor,source:'PeakPlan_RUDE_2027.json',steps,raw_exercises:list,description:`RUDE 8B+ · Woche ${p.week}/18 · ${p.name}. Originalübungen und Pausen aus dem Rude-Plan; Sicherheits-/Erholungsregeln separat.`,duration:list.length?105:25};
@@ -149,6 +156,104 @@ function next(state,date,readiness){
  const reasons=[`RUDE-Originalplan · Woche ${p.week}/18 · ${p.name}.`,last?`Letzte schwere Einheit: ${last.date}.`:'Noch keine vergleichbare schwere Einheit dokumentiert.',`Mindestens ${separation} volle Erholungstage.`, ...(date<earliest?[`Frühestens ${earliest}.`]:[]),...(pain?['Finger-/Schulterschmerz: keine schwere Belastung.']:[]),...(fatigue?['Aktuelle Tagesform erfordert Belastungsprüfung.']:[])];
  return {templateId:role==='A'?'rude_a':'rude_b',title:slot.title,ready,earliest,reasons,daysBetween:separation,last,role,phase:p,level:readiness?.level||'normal',slot};
 }
-root.PeakRude={VERSION:'9',spec,phases,stage,week,sample,next,completed,format,plus,delta};
+/* Kalenderlogik: 18-Wochen-Makrozyklus, 5 Phasen, 6-Tage-Mikrozyklus.
+   Die 6-Tage-Folge enthält die exakten Ergänzungstage aus der Planspezifikation.
+   Bei Verschiebung einer Schlüsseleinheit wird ab ihrem neuen Tag neu verankert. */
+function findAnchor(state){
+ const explicit=state?.settings?.rudeCalendarAnchor;
+ if(/^\d{4}-\d\d-\d\d$/.test(explicit||''))return explicit;
+ const start=state?.settings?.rudeStart||spec.start_date;
+ const existing=[];
+ for(const [d,logs] of Object.entries(state?.logs||{})){
+  if(d<start)continue;
+  for(const entry of Object.values(logs||{})){
+   if(entry?.status!=='done')continue;
+   const t=entry.plannedSnapshot?.templateId||entry.snapshot?.templateId;
+   if(t==='rude_a')existing.push(d);
+  }
+ }
+ existing.sort();if(existing.length)return existing[0];
+ const planned=[];
+ for(const [d,ex] of Object.entries(state?.exceptions||{})){
+  if(d<start)continue;
+  for(const item of ex?.added||[]){
+   if(item?.templateId==='rude_a')planned.push(d);
+   if(item?.templateId==='rude_b')planned.push(plus(d,-3));
+  }
+ }
+ planned.sort();return planned[0]||start;
+}
+function movedKeys(state){
+ const list=[];
+ for(const [date,logs] of Object.entries(state?.logs||{})){
+  for(const [id,log] of Object.entries(logs||{})){
+   if(log?.status!=='moved'||!/^\d{4}-\d\d-\d\d$/.test(log.to||''))continue;
+   const t=log.snapshot?.templateId||log.plannedSnapshot?.templateId;
+   const key=t==='rude_a'?'A':t==='rude_b'?'B':null;
+   if(key)list.push({date,target:log.to,key,fromId:id});
+  }
+ }
+ return list.sort((a,b)=>a.target.localeCompare(b.target));
+}
+function calendarSlot(state,date){
+ const settings=state?.settings||{},start=settings.rudeStart||spec.start_date,target=settings.rudeTarget||spec.target_date;
+ if(date<start||date>target)return null;
+ const daysTo=delta(date,target);
+ // Beim Taper sind nur die terminierten Qualitätsreize fix; andere Tage bleiben frei.
+ if(daysTo>=-14){
+  const match=taper.find(x=>x.day===daysTo);
+  return {key:match?(match.day===0?'project':match.day===-2||match.day===-1?'rest':'taper'):'rest',
+   taper:match||null,macroWeek:week(date,settings),phase:'taper',name:'Tapering',
+   microDay:null,referenceDate:date,optional:!!match?.optional};
+ }
+ const original=findAnchor(state),moves=movedKeys(state);
+ // Vorverlegte/spätere Schlüsseltermine haben Vorrang; nach dem verschobenen
+ // A-/B-Reiz beginnt die Tagesfolge an seinem tatsächlichen Datum erneut.
+ let anchor=original;
+ for(const move of moves){
+  if(move.target<=date)anchor=plus(move.target,move.key==='B'?-3:0);
+ }
+ if(date<anchor)return {key:'rest',macroWeek:week(date,settings),phase:stage(date,settings).id,name:stage(date,settings).name,microDay:null,referenceDate:anchor,pending:true};
+ for(const move of moves){
+  if(move.date<date&&date<move.target){
+   return {key:'rest',macroWeek:week(date,settings),phase:stage(date,settings).id,name:stage(date,settings).name,microDay:null,referenceDate:move.target,pending:true};
+  }
+ }
+ const index=((delta(date,anchor)%6)+6)%6,cycle=microcycle[index],p=stage(date,settings);
+ return {key:cycle.key,macroWeek:p.week,phase:p.id,name:p.name,microDay:cycle.day,referenceDate:anchor,optional:cycle.type==='optional'};
+}
+function automaticSession(state,date){
+ const slot=calendarSlot(state,date);if(!slot)return null;
+ const settings=state?.settings||{},time=settings.trainingTime||'18:00',p=stage(date,settings);
+ const make=(key,title,type,duration,description,steps,optional=false)=>({
+  id:'rudeauto-'+date,templateId:'rude_'+key,title,type,time: key==='easy_run'?'10:00':key==='rest'?'00:00':time,
+  duration,description,steps,origin:'rude-calendar',isOriginalRude:true,optional,
+  rudePhase:slot.phase,rudeWeek:slot.macroWeek,rudeMicroDay:slot.microDay,date
+ });
+ if(slot.key==='A'||slot.key==='B'){
+  const x=sample(date,slot.key,settings);
+  return make(slot.key.toLowerCase(),`RUDE · ${x.title}`,slot.key==='A'?'kraft':'boulder',x.duration,
+   `Woche ${p.week}/18 · ${p.name} · Einheit ${slot.key}. ${x.description}`,x.steps);
+ }
+ if(slot.key==='accessory'){
+  const steps=accessory.exercises.map(x=>normalize(x));
+  return make('accessory','RUDE · Antagonisten','prehab',50,
+   `Original-Ergänzungstraining · Mikrozyklustag ${slot.microDay}. Keine schwere Fingerbelastung.`,steps);
+ }
+ if(slot.key==='easy_run')return make('easy_run','RUDE · Lockerer Lauf (optional)','run',40,
+  'Original-Mikrozyklus: 30–45 Minuten locker im Sprechtempo; bei unzureichender Erholung auslassen.',
+  [['Locker laufen','30–45 min · locker, RPE 3–4 · optional']],true);
+ if(slot.key==='taper'||slot.key==='project'){
+  const sampleSession=sample(date,'A',settings),t=slot.taper;
+  return make('taper',`RUDE · ${t.name}`,slot.key==='project'?'boulder':t.optional?'prehab':'boulder',
+   t.duration_minutes||sampleSession.duration,
+   `Taper-Termin ${t.day} Tage vor dem Projekt · Originalplan · ${t.optional?'optional':''}`,
+   sampleSession.steps,t.optional);
+ }
+ return make('rest',slot.pending?'RUDE · Abfolge verschoben / Regeneration':'RUDE · Ruhetag','rest',0,
+  slot.pending?'Schlüsseleinheit verschoben: Folge neu ausrichten und zwei volle Erholungstage einhalten.':'Geplanter freier Tag im Rude-Mikrozyklus. Kein verpflichtendes Krafttraining.',
+  [['Erholung','Keine verpflichtende Einheit · optional leichter Spaziergang/Mobilität']]);
+}
+root.PeakRude={VERSION:'10',spec,phases,stage,week,sample,next,completed,format,plus,delta,microcycle,findAnchor,movedKeys,calendarSlot,automaticSession};
 if(typeof module!=='undefined'&&module.exports)module.exports=root.PeakRude;
 })(typeof window!=='undefined'?window:globalThis);

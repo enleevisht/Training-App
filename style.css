@@ -62,3 +62,8 @@
 .optional-training .button-group{display:flex;flex-wrap:wrap;gap:7px}
 .optional-training .button{font-size:11px}
 @media(max-width:390px){.rolling-coach{padding:14px}.rolling-coach h2{font-size:17px}.optional-training .button-group{gap:6px}}
+
+/* PeakPlan v10: dichter Trainingskalender mit erkennbaren Ruhetagen */
+.coach-panel .step-index{width:auto;min-width:28px;padding:0 6px}
+.day .dot.rest{background:#61727c}
+.rolling-coach .button{margin:5px 5px 0 0}
