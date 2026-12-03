@@ -1,4 +1,4 @@
-/* PeakPlan v10 — RUDE 2027: Makro-, Meso- und Mikrozyklen im vollständigen Kalender. */
+/* PeakPlan v11 — RUDE-Makroplan plus persistentes Live-Training pro Satz/Versuch. */
 'use strict';
 
 const WEEKDAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
@@ -95,9 +95,9 @@ const DEFAULT_WEEK = [
   {template:'easy_run',time:'10:00'}
 ];
 
-function initialState(){return {version:1,week:structuredClone(DEFAULT_WEEK),exceptions:{},logs:{},settings:{alertMinutes:60,exportDays:90,reminderRelease:2,adaptiveEnabled:true,blockStart:dateKey(new Date()),rollingStart:dateKey(new Date()),scheduleMode:'rolling',planMode:'rude',rudeStart:'2026-12-01',rudeTarget:'2027-04-05',rudeCalendarAnchor:'2026-12-01',rudeAutoCalendar:true,recoveryDays:2,trainingTime:'18:00',boardChoice:'home',weakness:'tension',coachMode:'auto',fingerMethod:'nohang',edgeDepth:12,lastIcsSignature:"",lastIcsAt:"",lastIcsCount:0},checkins:{},customExercises:[],createdAt:new Date().toISOString()};}
+function initialState(){return {version:1,week:structuredClone(DEFAULT_WEEK),exceptions:{},logs:{},settings:{alertMinutes:60,exportDays:90,reminderRelease:2,adaptiveEnabled:true,blockStart:dateKey(new Date()),rollingStart:dateKey(new Date()),scheduleMode:'rolling',planMode:'rude',rudeStart:'2026-12-01',rudeTarget:'2027-04-05',rudeCalendarAnchor:'2026-12-01',rudeAutoCalendar:true,recoveryDays:2,trainingTime:'18:00',boardChoice:'home',weakness:'tension',coachMode:'auto',fingerMethod:'nohang',edgeDepth:12,lastIcsSignature:"",lastIcsAt:"",lastIcsCount:0},checkins:{},liveSessions:{},customExercises:[],createdAt:new Date().toISOString()};}
 /* v3: Lokaler, transparenter Adaptionsalgorithmus. Keine Cloud, keine Black-Box-Prognose. */
-const ADAPTIVE_VERSION = 10;
+const ADAPTIVE_VERSION = 11;
 function historyBefore(date,days=28){
   const start=plusDays(date,-days);
   return Object.entries(state.logs).flatMap(([d,byId])=>{
@@ -254,6 +254,13 @@ function getSessions(date){
   const saved=state.logs[date]?.[raw.id];
   result.push(saved?.status==='done'?(saved.plannedSnapshot||saved.snapshot||raw):(raw.origin==='coach'?{...adaptedProgram(raw,date),date}:raw));
  }
+ // Abgeschlossene automatisch erzeugte Einheiten müssen auch nach dem Training
+ // im Kalender bleiben, sonst verschwinden ihre Details und der Live-Satzverlauf.
+ for(const [loggedId,completedLog] of Object.entries(state.logs[date]||{})){
+  if(completedLog?.status!=='done'||result.some(x=>x.id===loggedId))continue;
+  const savedSession=completedLog.plannedSnapshot||completedLog.snapshot;
+  if(savedSession?.title&&savedSession?.type)result.push({...clone(savedSession),id:loggedId});
+ }
  // In v10 wird der gesamte Rude-Mikrozyklus automatisch für jeden Tag erzeugt.
  // Eigene, bestehende oder abgeschlossene Termine haben Vorrang. Nichts wird in
  // den Trainingslogs überschrieben oder durch ein bloßes Update entfernt.
@@ -289,7 +296,7 @@ async function writeState(){
 }
 function safeState(data){
   if(!data||typeof data!=='object'||data.version!==1||!Array.isArray(data.week)||data.week.length!==7)throw new Error('Ungültige oder inkompatible Sicherungsdatei.');
-  return {version:1,week:data.week.map((w,i)=>({template:TEMPLATES[w?.template]?w.template:DEFAULT_WEEK[i].template,time:/^\d\d:\d\d$/.test(w?.time)?w.time:DEFAULT_WEEK[i].time})),exceptions:data.exceptions&&typeof data.exceptions==='object'?data.exceptions:{},logs:data.logs&&typeof data.logs==='object'?data.logs:{},settings:{blockStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.blockStart||'')?data.settings.blockStart:dateKey(new Date()),rollingStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rollingStart||'')?data.settings.rollingStart:dateKey(new Date()),scheduleMode:'rolling',planMode:data.settings?.planMode==='rolling'?'rolling':'rude',rudeStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeStart||'')?data.settings.rudeStart:'2026-12-01',rudeTarget:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeTarget||'')?data.settings.rudeTarget:'2027-04-05',rudeCalendarAnchor:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeCalendarAnchor||'')?data.settings.rudeCalendarAnchor:PeakRude.findAnchor({settings:{rudeStart:data.settings?.rudeStart||'2026-12-01'},logs:data.logs||{}}),rudeAutoCalendar:data.settings?.rudeAutoCalendar!==false,recoveryDays:[2,3,4].includes(Number(data.settings?.recoveryDays))?Number(data.settings.recoveryDays):2,trainingTime:/^\d\d:\d\d$/.test(data.settings?.trainingTime||'')?data.settings.trainingTime:'18:00',boardChoice:['moon','kilter','outdoor','home'].includes(data.settings?.boardChoice)?data.settings.boardChoice:'home',weakness:['finger','pull','power','tension','footwork','feet','coordination','tactics'].includes(data.settings?.weakness)?data.settings.weakness:'tension',coachMode:data.settings?.coachMode==='manual'?'manual':'auto',fingerMethod:['nohang','hang'].includes(data.settings?.fingerMethod)?data.settings.fingerMethod:'nohang',edgeDepth:[6,8,10,12,15,20].includes(Number(data.settings?.edgeDepth))?Number(data.settings.edgeDepth):12,alertMinutes:data.settings?.reminderRelease===2&&[0,15,30,60,120].includes(Number(data.settings?.alertMinutes))?Number(data.settings?.alertMinutes):60,exportDays:[30,90,180].includes(Number(data.settings?.exportDays))?Number(data.settings?.exportDays):90,reminderRelease:2,adaptiveEnabled:data.settings?.adaptiveEnabled!==false,lastIcsSignature:String(data.settings?.lastIcsSignature||""),lastIcsAt:String(data.settings?.lastIcsAt||""),lastIcsCount:Number(data.settings?.lastIcsCount||0)},checkins:data.checkins&&typeof data.checkins==='object'&&!Array.isArray(data.checkins)?data.checkins:{},customExercises:Array.isArray(data.customExercises)?data.customExercises.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&x.id.startsWith('own-')).slice(0,250):[],createdAt:data.createdAt||new Date().toISOString()};
+  return {version:1,week:data.week.map((w,i)=>({template:TEMPLATES[w?.template]?w.template:DEFAULT_WEEK[i].template,time:/^\d\d:\d\d$/.test(w?.time)?w.time:DEFAULT_WEEK[i].time})),exceptions:data.exceptions&&typeof data.exceptions==='object'?data.exceptions:{},logs:data.logs&&typeof data.logs==='object'?data.logs:{},settings:{blockStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.blockStart||'')?data.settings.blockStart:dateKey(new Date()),rollingStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rollingStart||'')?data.settings.rollingStart:dateKey(new Date()),scheduleMode:'rolling',planMode:data.settings?.planMode==='rolling'?'rolling':'rude',rudeStart:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeStart||'')?data.settings.rudeStart:'2026-12-01',rudeTarget:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeTarget||'')?data.settings.rudeTarget:'2027-04-05',rudeCalendarAnchor:/^\d{4}-\d\d-\d\d$/.test(data.settings?.rudeCalendarAnchor||'')?data.settings.rudeCalendarAnchor:PeakRude.findAnchor({settings:{rudeStart:data.settings?.rudeStart||'2026-12-01'},logs:data.logs||{}}),rudeAutoCalendar:data.settings?.rudeAutoCalendar!==false,recoveryDays:[2,3,4].includes(Number(data.settings?.recoveryDays))?Number(data.settings.recoveryDays):2,trainingTime:/^\d\d:\d\d$/.test(data.settings?.trainingTime||'')?data.settings.trainingTime:'18:00',boardChoice:['moon','kilter','outdoor','home'].includes(data.settings?.boardChoice)?data.settings.boardChoice:'home',weakness:['finger','pull','power','tension','footwork','feet','coordination','tactics'].includes(data.settings?.weakness)?data.settings.weakness:'tension',coachMode:data.settings?.coachMode==='manual'?'manual':'auto',fingerMethod:['nohang','hang'].includes(data.settings?.fingerMethod)?data.settings.fingerMethod:'nohang',edgeDepth:[6,8,10,12,15,20].includes(Number(data.settings?.edgeDepth))?Number(data.settings.edgeDepth):12,alertMinutes:data.settings?.reminderRelease===2&&[0,15,30,60,120].includes(Number(data.settings?.alertMinutes))?Number(data.settings?.alertMinutes):60,exportDays:[30,90,180].includes(Number(data.settings?.exportDays))?Number(data.settings?.exportDays):90,reminderRelease:2,adaptiveEnabled:data.settings?.adaptiveEnabled!==false,lastIcsSignature:String(data.settings?.lastIcsSignature||""),lastIcsAt:String(data.settings?.lastIcsAt||""),lastIcsCount:Number(data.settings?.lastIcsCount||0)},checkins:data.checkins&&typeof data.checkins==='object'&&!Array.isArray(data.checkins)?data.checkins:{},liveSessions:data.liveSessions&&typeof data.liveSessions==='object'&&!Array.isArray(data.liveSessions)?data.liveSessions:{},customExercises:Array.isArray(data.customExercises)?data.customExercises.filter(x=>x&&typeof x.id==='string'&&typeof x.name==='string'&&x.id.startsWith('own-')).slice(0,250):[],createdAt:data.createdAt||new Date().toISOString()};
 }
 function sessionStart(date,s){
   const start=parseDate(date);
@@ -330,7 +337,7 @@ function toast(message){const old=document.querySelector('.toast');if(old)old.re
 
 function render(){
   const root=document.getElementById('app');
-  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v10</span></div></header>
+  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v11</span></div></header>
   ${view==='today'?renderToday():view==='calendar'?renderCalendar():view==='library'?renderLibrary():view==='progress'?renderProgress():renderSettings()}
   </div><nav class="nav"><div class="nav-inner">${navButton('today','⌂','Heute')}${navButton('calendar','▦','Kalender')}${navButton('library','▤','Übungen')}${navButton('progress','↗','Fortschritt')}${navButton('settings','⚙','Plan & Backup')}</div></nav>
   ${modal?`<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true" aria-label="Trainingsdetails">${modal}</section></div>`:''}`;
@@ -380,7 +387,9 @@ function renderToday(){
  const headline=active.length?active.map(s=>s.title).join(' + '):(completed(today).length?'Training dokumentiert':state.settings.planMode==='rude'?'Rude-Trainingskalender':'Dein Plan bleibt flexibel');
  const desc=active.length?active.map(s=>`${s.time} Uhr · ${s.duration} Min.`).join(' · '):(completed(today).length?'Der Coach bezieht deine tatsächlich absolvierte Einheit beim nächsten Vorschlag ein.':proposed.ready?'Dein vollständiger Rude-Plan ist automatisch im Kalender vorbelegt.':'Heute ist ein Erholungstag sinnvoll; deine Trainingsphase läuft deshalb nicht davon.');
  const upcoming=nextDays.map(e=>`<div class="timeline-item"><div class="timeline-date">${esc(niceDate(e.date,true))} · ${esc(e.sessions[0].time)}</div><div class="timeline-title">${esc(e.sessions.map(s=>s.title).join(' + '))}</div></div>`).join('');
- return `<section class="hero"><div class="eyebrow">HEUTE · ${esc(niceDate(today))} · OUTDOOR 8A / 8B</div><h1>${esc(headline)}</h1><p>${esc(desc)}</p><div class="button-group"><button class="button primary" data-action="nav" data-view="calendar">Kalender öffnen ↗</button><button class="button" data-action="free-log" data-date="${today}">+ Freies Training</button>${active.length?`<button class="button" data-action="open-session" data-date="${today}" data-id="${attr(active[0].id)}">Einheit ansehen</button>`:''}</div></section>
+ const drafts=Object.values(state.liveSessions||{}).filter(x=>x&&x.startedAt&&x.date&&x.sid);
+ const liveNotice=drafts.length?`<div class="panel live-resume-banner"><div><strong>● Training läuft · automatisch gespeichert</strong><p class="hint">${esc(drafts[0].snapshot?.title||'Live-Einheit')} · ${esc(niceDate(drafts[0].date,true))}</p></div><button class="button primary" data-action="resume-live" data-date="${attr(drafts[0].date)}" data-id="${attr(drafts[0].sid)}">▶ Fortsetzen</button></div>`:'';
+ return `${liveNotice}<section class="hero"><div class="eyebrow">HEUTE · ${esc(niceDate(today))} · OUTDOOR 8A / 8B</div><h1>${esc(headline)}</h1><p>${esc(desc)}</p><div class="button-group"><button class="button primary" data-action="nav" data-view="calendar">Kalender öffnen ↗</button><button class="button" data-action="free-log" data-date="${today}">+ Freies Training</button>${active.length?`<button class="button" data-action="${state.liveSessions?.[liveKey(today,active[0].id)]?'resume-live':'open-session'}" data-date="${today}" data-id="${attr(active[0].id)}">${state.liveSessions?.[liveKey(today,active[0].id)]?'▶ Live fortsetzen':'Einheit ansehen'}</button>`:''}</div></section>
  ${rollingSuggestion(today)}
  ${checkinPanel(today)}
  ${phaseCard(today)}
@@ -396,9 +405,9 @@ function renderToday(){
 }
 
 function sessionCard(date,s){
-  const log=getLog(date,s.id), status=log?.status;
+  const log=getLog(date,s.id), status=log?.status, hasLive=!!state.liveSessions?.[liveKey(date,s.id)];
   const statusLabel=status==='done'?(log.actualType&&log.actualType!==s.type?'<span class="pill orange">↪ Anders trainiert</span>':'<span class="pill lime">✓ Erledigt</span>'):status==='skipped'?'<span class="pill red">Ausgefallen</span>':status==='moved'?`<span class="pill orange">Verschoben ${log.to?`→ ${esc(niceDate(log.to,true))}`:''}</span>`:'';
-  return `<article class="session-card" style="${status==='skipped'||status==='moved'?'opacity:.68;':''}"><div class="session-head"><div><div class="session-meta">${s.type==='rest'?'<span>Ruhetag</span>':`<span>${esc(s.time)} Uhr · ${esc(s.duration)} min</span>`}${s.type!=='rest'?`<span class="meta-reminder">◷ ${esc(dateTimeLabel(reminderTime(date,s)))} Uhr</span>`:''}</div><div class="session-title">${esc(s.title)}</div></div>${badge(s.type)}</div><div class="session-desc">${esc(s.description||'Individuelle Einheit')}</div>${s.adaptive?`<div class="pills" style="margin-bottom:10px">${adaptiveTag(s)}</div>`:''}<div class="between"><div>${statusLabel||`<span class="mini">${esc((s.steps||[]).length)} Trainingsblöcke</span>`}</div><button class="button small ${status==='done'?'quiet':'primary'}" data-action="open-session" data-date="${date}" data-id="${attr(s.id)}">${status==='done'?'Details':'Programm ansehen'} →</button></div></article>`;
+  return `<article class="session-card" style="${status==='skipped'||status==='moved'?'opacity:.68;':''}"><div class="session-head"><div><div class="session-meta">${s.type==='rest'?'<span>Ruhetag</span>':`<span>${esc(s.time)} Uhr · ${esc(s.duration)} min</span>`}${s.type!=='rest'?`<span class="meta-reminder">◷ ${esc(dateTimeLabel(reminderTime(date,s)))} Uhr</span>`:''}</div><div class="session-title">${esc(s.title)}</div></div>${badge(s.type)}</div><div class="session-desc">${esc(s.description||'Individuelle Einheit')}</div>${s.adaptive?`<div class="pills" style="margin-bottom:10px">${adaptiveTag(s)}</div>`:''}<div class="between"><div>${statusLabel||(hasLive?'<span class="pill lime">● Läuft · gespeichert</span>':`<span class="mini">${esc((s.steps||[]).length)} Trainingsblöcke</span>`)}</div><button class="button small ${status==='done'?'quiet':'primary'}" data-action="${hasLive?'resume-live':'open-session'}" data-date="${date}" data-id="${attr(s.id)}">${status==='done'?'Details':hasLive?'Weiter tracken':'Programm ansehen'} →</button></div></article>`;
 }
 function renderCalendar(){
   const today=dateKey(new Date()), first=parseDate(calendarAnchor);
@@ -491,7 +500,7 @@ function showExercise(id){
 }
 function cleanupQuickSession(){
  if(!pendingQuickSessionId)return;
- for(const [day,ex] of Object.entries(state.exceptions))if(ex?.added)ex.added=ex.added.filter(x=>x.id!==pendingQuickSessionId || state.logs[day]?.[x.id]?.status==='done');
+ for(const [day,ex] of Object.entries(state.exceptions))if(ex?.added)ex.added=ex.added.filter(x=>x.id!==pendingQuickSessionId || state.logs[day]?.[x.id]?.status==='done'||state.liveSessions?.[liveKey(day,x.id)]);
  pendingQuickSessionId=null;
 }
 function quickLogExercise(exid=null, chosenDate=null){
@@ -499,7 +508,7 @@ function quickLogExercise(exid=null, chosenDate=null){
  if(exid&&!ex)return;
  const date=chosenDate||dateKey(new Date()),customId=id();
  const catToType={finger:'kraft',pull:'kraft',core:'kraft',power:'boulder',boulder:'boulder',technique:'boulder',prehab:'prehab',run:'run',legs:'kraft',mobility:'prehab'};
- const newSession={id:customId,title:ex?'Freies Training · '+ex.name:'Freies Training',type:ex?(catToType[ex.category]||'other'):'other',time:pad(new Date().getHours())+':'+pad(new Date().getMinutes()),duration:45,description:'Tatsächlich absolviertes Training, unabhängig von einer Coach-Empfehlung.',steps:[],origin:'custom'};
+ const newSession={id:customId,title:ex?'Freies Training · '+ex.name:'Freies Training',type:ex?(catToType[ex.category]||'other'):'other',time:pad(new Date().getHours())+':'+pad(new Date().getMinutes()),duration:45,description:'Tatsächlich absolviertes Training, unabhängig von einer Coach-Empfehlung.',steps:[],origin:'custom',quickExerciseId:exid||null};
  cleanupQuickSession();
  exception(date).added.push(newSession);pendingQuickSessionId=customId;
  openComplete(date,customId,exid);
@@ -618,6 +627,310 @@ function renderSettings(){
   <p class="warning" style="margin-top:18px">Trainingsvorlagen sind individuelle Ausgangsentwürfe und ersetzen keine medizinische Belastungsfreigabe. Insbesondere bei bestehenden Schulterbeschwerden nur schmerzfreie Belastungen wählen.</p>`;
 }
 
+/* PeakPlan v11 – Live-Modus. Kein Cloudzugriff: Entwürfe werden lokal pro Satz gespeichert. */
+let liveWriteTimer=null;
+function liveKey(date,sid){return `${date}|${sid}`;}
+function liveDraft(date,sid){return state.liveSessions?.[liveKey(date,sid)]||null;}
+function livePersist(){
+ clearTimeout(liveWriteTimer);
+ liveWriteTimer=setTimeout(()=>writeState().catch(()=>toast('Entwurf konnte nicht gespeichert werden – bitte Speicher prüfen.')),280);
+}
+function liveTypeFor(name,ex=null){
+ if(ex)return ex.category==='finger'?'finger':ex.category==='boulder'||(ex.category==='power'&&ex.metric==='attempts')?'boulder':ex.category==='run'?'run':'strength';
+ if(/pickup|no.hang|hangboard/i.test(name))return 'finger';
+ if(/hard links|limitbouldern|crux|projek(t|tzüge|tversuche)|hook.*moves|contact strength|durchstieg|boulder|redpoint|einzelzüge/i.test(name))return 'boulder';
+ if(/laufen|lauf|run|intervalle/i.test(name))return 'run';
+ if(/aufwärm|warm.up|stoppregel|entlastung|ruhe|mobility|mobilisieren|cool.down/i.test(name))return 'block';
+ return 'strength';
+}
+function liveLibraryId(name){
+ const alias={
+  'Pickup 15 mm':'No-Hang Pickup, 1 Arm','Pickup 10 mm':'No-Hang Pickup, 1 Arm',
+  'Front Lever':'Front Lever Progressions','Hanging Leg Raises':'Hanging Leg Raises',
+  'Schulteraußenrotation':'Band External Rotation', 'Push-up Plus':'Serratus Push-ups',
+  'Wrist Extensions':'Wrist Extension Curls','Lock-Offs':'Lock-Off 90°'
+ };
+ const target=alias[name]||name;
+ return exercises().find(x=>x.name===target)?.id||null;
+}
+function liveStep(name,detail='',raw=null,extra=null){
+ const kind=liveTypeFor(name,extra),rawSets=Number(raw?.sets)||0;
+ let target=kind==='finger'||kind==='strength'?rawSets:kind==='boulder'?Number(raw?.attempts?.max||0):1;
+ if(extra){target=extra.metric==='attempts'?5:kind==='strength'||kind==='finger'?3:1;}
+ if(!raw&&kind==='strength'&&!extra)target=1;
+ const mode=(kind==='finger'||kind==='strength')?'sets':kind==='boulder'?'attempts':kind==='run'?'run':'block';
+ if(!Number.isFinite(target)||target<1)target=1;
+ target=Math.min(target,40);
+ if(kind==='block'&&/stoppregel|entlastung/i.test(name))return {name,detail,mode:'info',target:0,records:[],status:'planned',draft:{},original:raw};
+ const perSide=!!(raw?.per_hand||raw?.per_side);
+ const units=perSide?target*2:target;
+ const edge=Number((name.match(/(\d{1,2})\s*mm/)||[])[1])||null;
+ const exId=extra?.id||liveLibraryId(name);
+ const category=extra?.category|| (kind==='finger'?'finger':kind==='boulder'?'boulder':kind==='run'?'run':/Front Lever|Hanging Leg|Body Tension/i.test(name)?'core':/Nordic|Hamstring/i.test(name)?'legs':/Rotation|Press|Wrist|Dorsalflexion|Bankdrücken|Kurzhanteldrücken|Push.up/i.test(name)?'prehab':'pull');
+ return {name,detail,mode,target:units,perSide,originalTarget:target,records:[],status:'planned',draft:{},
+   exerciseId:exId,category,
+   stress:extra?.stress|| (['block','run'].includes(kind)||category==='prehab'?'low':category==='legs'?'medium':'high'),
+   metric:extra?.metric|| (kind==='finger'?'kg':kind==='boulder'?'attempts':kind==='run'?'minutes':raw?.hold_seconds||raw?.hold_seconds_range?'s':raw?.duration_minutes?'minutes':'reps'),
+   holdSeconds:raw?.hold_seconds??(Array.isArray(raw?.hold_seconds_range)?raw.hold_seconds_range[0]:null),
+   reps:typeof raw?.reps==='number'?raw.reps:(Array.isArray(raw?.reps)?raw.reps[0]:null),
+   durationMinutes:raw?.duration_minutes??null,restSeconds:raw?.rest_seconds??0,
+   edgeMm:edge,fingerGrip:'half',fingerMode:/Hang(?!.*No.Hang)/i.test(name)?'hang':'nohang',loadBasis:/Hang(?!.*No.Hang)/i.test(name)?'added':'total',
+   board:'Wand',angle:50,project:name,grade:'',original:raw||null};
+}
+function liveBuildSteps(s,date){
+ let raw=null;
+ if(s.templateId==='rude_a'||s.templateId==='rude_b')raw=PeakRude.sample(date,s.templateId==='rude_a'?'A':'B',state.settings).raw_exercises;
+ else if(s.templateId==='rude_accessory')raw=PeakRude.spec.accessory.exercises;
+ else if(s.templateId==='rude_taper')raw=PeakRude.sample(date,'A',state.settings).raw_exercises;
+ if(raw&&raw.length){
+  const steps=raw.map((ex,i)=>{
+   const fromDisplay=s.steps?.[i];
+   const name=fromDisplay?.[0]||ex.exercise, detail=fromDisplay?.[1]||PeakRude.format(ex);
+   return liveStep(ex.exercise,detail,ex);
+  });
+  // Direkt den detaillierten Warm-up-Text aus dem Rude-Kalender anzeigen.
+  for(let i=0;i<steps.length;i++)if(/aufwärm/i.test(steps[i].name)&&s.steps?.[i]){steps[i].name=s.steps[i][0];steps[i].detail=s.steps[i][1];}
+  for(const a of s.steps?.slice(raw.length)||[])steps.push(liveStep(a[0],a[1]));
+  return steps;
+ }
+ const steps=(s.steps||[]).map(([name,detail])=>liveStep(name,detail));
+ if(!steps.length&&s.quickExerciseId){const ex=PeakExercises.find(s.quickExerciseId,state.customExercises);if(ex)steps.push(liveStep(ex.name,ex.description||'Eigenes Training',null,ex));}
+ return steps.length?steps:[liveStep(s.title,s.description||'Training dokumentieren')];
+}
+function startLive(date,sid){
+ const s=getById(date,sid);if(!s||s.type==='rest'){toast('Diese Einheit kann nicht live gestartet werden.');return;}
+ if(getLog(date,sid)?.status==='done'){openComplete(date,sid);return;}
+ state.liveSessions ||= {};
+ const key=liveKey(date,sid);
+ if(!state.liveSessions[key]){
+  const steps=liveBuildSteps(s,date);
+  state.liveSessions[key]={date,sid,startedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),snapshot:clone(s),steps,
+   actualType:s.type,actualTitle:s.title,restUntil:0,restSeconds:0};
+  writeState().catch(()=>toast('Entwurf nicht gespeichert!'));
+ }
+ openLive(date,sid);
+}
+function liveCounts(draft){
+ const steps=draft.steps.filter(x=>x.mode!=='info');
+ const count=steps.reduce((n,x)=>n+(x.mode==='sets'||x.mode==='attempts'?x.records.length:x.status==='done'?1:0),0);
+ const total=steps.reduce((n,x)=>n+(x.mode==='sets'||x.mode==='attempts'?x.target:1),0);
+ return {count,total,percent:Math.min(100,total?Math.round(count/total*100):0)};
+}
+function liveInput(step,i,name,label,value,type='number',placeholder=''){
+ return `<div class="field"><label>${esc(label)}</label><input data-live-field data-step="${i}" data-field="${attr(name)}" type="${type}" ${type==='number'?'inputmode="decimal" step="any"':''} placeholder="${attr(placeholder)}" value="${attr(value??'')}" /></div>`;
+}
+function liveSelect(step,i,name,label,opts,value){
+ return `<div class="field"><label>${esc(label)}</label><select data-live-field data-step="${i}" data-field="${attr(name)}">${opts.map(([v,t])=>`<option value="${attr(v)}" ${String(value)===v?'selected':''}>${esc(t)}</option>`).join('')}</select></div>`;
+}
+function liveRowSummary(x){
+ return [x.side==='left'?'L':x.side==='right'?'R':'',x.loadKg!=null?x.loadKg+' kg':'',x.reps!=null?x.reps+' Wdh.':'',x.holdSeconds!=null?x.holdSeconds+' s':'',x.success==='yes'?'✓ geschafft':x.success==='no'?'versucht':'',x.rpe!=null?'RPE '+x.rpe:''].filter(Boolean).join(' · ')||'Erledigt';
+}
+function liveRenderStep(step,i,active){
+ const finished=step.records.length>=step.target||step.status==='done',skipped=step.status==='skipped';
+ const doneCount=step.mode==='sets'||step.mode==='attempts'?step.records.length:(step.status==='done'?1:0);
+ const target=step.mode==='info'?0:step.target;
+ const perSideText=step.perSide?` · ${step.originalTarget} je Seite`:'';
+ const progress=step.mode==='info'?'Hinweis':`${doneCount}/${target}${perSideText}`;
+ let inputs='';
+ if(step.mode==='sets'){
+  const hasWeight=step.category==='finger'||step.metric==='kg'||step.name==='Weighted Pull-ups'||step.draft.loadKg!=null;
+  const defaultSide=step.records.length%2===0?'left':'right';
+  const loadLabel=step.name==='Weighted Pull-ups'?'Zusatzgewicht · kg':step.category==='finger'?'Gehobene Last · kg':'Last · kg';
+  const options=step.perSide?liveSelect(step,i,'side','Seite',[['left','Links'],['right','Rechts']],step.draft.side||defaultSide):'';
+  const defaultHold=step.holdSeconds??'';
+  inputs=`<div class="live-entry-grid">${options}${hasWeight?liveInput(step,i,'loadKg',loadLabel,step.draft.loadKg??'','number','tatsächlich verwendet'):''}
+   ${step.metric==='reps'||step.reps!=null||step.name==='Weighted Pull-ups'?liveInput(step,i,'reps','Wiederholungen',step.draft.reps??step.reps??''):''}
+   ${step.metric==='s'||step.holdSeconds!=null?liveInput(step,i,'holdSeconds','Haltezeit · s',step.draft.holdSeconds??defaultHold):''}
+   ${step.category==='finger'?liveInput(step,i,'edgeMm','Leiste · mm',step.draft.edgeMm??step.edgeMm??''):''}
+   ${liveInput(step,i,'rpe','Satz-RPE (optional)',step.draft.rpe??'')}</div>`;
+ }else if(step.mode==='attempts'){
+  inputs=`<div class="live-entry-grid">${liveInput(step,i,'project','Projekt / Sequenz',step.draft.project??step.project??step.name,'text')}${liveInput(step,i,'grade','Grad (optional)',step.draft.grade??step.grade??'','text')}
+  ${liveSelect(step,i,'board','Board / Fels',[['Wand','Heimwand'],['Moonboard','Moonboard'],['Kilterboard','Kilterboard'],['Outdoor','Outdoor'],['Halle','Halle']],step.draft.board||step.board)}
+  ${liveSelect(step,i,'success','Versuch',[['no','Nicht geschafft'],['yes','Gelungen']],step.draft.success||'no')}${liveInput(step,i,'rpe','RPE (optional)',step.draft.rpe??'')}</div>`;
+ }else if(step.mode==='run'){
+  inputs=`<div class="live-entry-grid">${liveInput(step,i,'distanceKm','Distanz · km',step.draft.distanceKm??'')}${liveInput(step,i,'durationMinutes','Dauer · min',step.draft.durationMinutes??'')}</div>`;
+ }
+ const addButton=step.mode==='sets'?'✓ Satz speichern':step.mode==='attempts'?'✓ Versuch speichern':step.mode==='run'?'✓ Lauf speichern':'✓ Block erledigt';
+ const isFull=step.mode==='sets'||step.mode==='attempts'?step.records.length>=step.target:step.status==='done';
+ const status=skipped?'Übersprungen':finished?'Erledigt':active?'Jetzt dran':'Offen';
+ const records=step.records.length?`<div class="live-records">${step.records.map((r,j)=>`<div class="live-record">${j+1}. ${esc(liveRowSummary(r))}</div>`).join('')}</div>`:'';
+ return `<details data-step-index="${i}" class="live-exercise ${finished?'live-complete':''} ${skipped?'live-skipped':''}" ${active?'open':''}><summary><span class="live-step-number">${i+1}</span><span class="live-step-title">${esc(step.name)}<small>${esc(progress)}</small></span><span class="pill ${finished?'lime':skipped?'orange':''}">${status}</span></summary>
+ <div class="live-step-body"><p class="hint live-prescription">${esc(step.detail||'Individuelles Training')}</p>${records}
+ ${step.mode==='info'?'<p class="mini">Trainingshinweis – kein Satz zu protokollieren.</p>':`
+ ${!skipped&&!isFull?`<div class="live-inputs">${inputs}<button class="button primary live-record-button" data-action="${step.mode==='run'||step.mode==='block'?'live-step-done':'live-record'}" data-date="${attr(window.__liveDate)}" data-id="${attr(window.__liveSid)}" data-step="${i}">${addButton}</button></div>`:''}
+ ${step.records.length?`<button class="button small quiet" data-action="live-undo" data-date="${attr(window.__liveDate)}" data-id="${attr(window.__liveSid)}" data-step="${i}">↶ Letzten Eintrag zurücknehmen</button>`:''}
+ ${step.status==='done'?`<button class="button small quiet" data-action="live-step-reset" data-date="${attr(window.__liveDate)}" data-id="${attr(window.__liveSid)}" data-step="${i}">Block zurücksetzen</button>`:''}
+ ${skipped?`<button class="button small quiet" data-action="live-step-reset" data-date="${attr(window.__liveDate)}" data-id="${attr(window.__liveSid)}" data-step="${i}">Wieder aktivieren</button>`:
+ step.mode!=='info'&&step.status!=='done'?`<button class="button small quiet" data-action="live-step-skip" data-date="${attr(window.__liveDate)}" data-id="${attr(window.__liveSid)}" data-step="${i}">Übung überspringen</button>`:''}
+ </div>`}</details>`;
+}
+function openLive(date,sid){
+ const draft=liveDraft(date,sid);if(!draft){startLive(date,sid);return;}
+ const previousModal=document.querySelector('.modal'),previousPos=previousModal?.scrollTop??0,previousActive=previousModal?.querySelector('.live-exercise[open]')?.dataset.stepIndex;
+ const {count,total,percent}=liveCounts(draft);
+ const next=draft.steps.findIndex(x=>x.mode!=='info'&&x.status!=='skipped'&&x.status!=='done'&&x.records.length<x.target);
+ // UI-Entkopplung: Funktionen unten rufen die gerenderten Attribute, nicht einen neuen Endpunkt, auf.
+ window.__liveDate=date;window.__liveSid=sid;
+ modal=`<div class="live-top"><div><div class="eyebrow">LIVE-TRAINING · LOKAL GESPEICHERT</div><h2>${esc(draft.snapshot?.title||'Training')}</h2><p class="modal-sub">${esc(niceDate(date))} · Start ${esc(new Date(draft.startedAt).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}))}</p></div><span class="pill lime">● Aktiv</span></div>
+ <div class="live-meter"><div class="between"><strong>${count} von ${total} Sätzen/Blöcken</strong><span>${percent}%</span></div><div class="live-meter-bar"><span style="width:${percent}%"></span></div></div>
+ <div class="live-rest"><span>⏱ Satzpause</span><strong id="live-timer">${draft.restUntil?'–:––':'Noch kein Timer'}</strong><button class="button small quiet" data-action="live-rest-clear" data-date="${date}" data-id="${attr(sid)}">Zurücksetzen</button></div>
+ <p class="hint">Jeder Satz und jeder Versuch wird nach dem Speichern sofort lokal gesichert. Schließt du die App, kannst du hier weitermachen. Zielwerte sind Vorgaben, keine als tatsächlich absolviert eingetragenen Werte.</p>
+ <div class="live-exercises">${draft.steps.map((x,i)=>liveRenderStep(x,i,i===next)).join('')}</div>
+ <div class="panel live-add"><strong>Andere Übung gemacht?</strong><p class="hint">Zusatzübungen aus deiner Bibliothek ergänzen. Der Originalplan bleibt zum Vergleich erhalten.</p><select id="live-extra-ex"><option value="">Übung auswählen …</option>${exercises().map(x=>`<option value="${attr(x.id)}">${esc(x.name)}</option>`).join('')}</select><button class="button small" data-action="live-add-ex" data-date="${date}" data-id="${attr(sid)}">+ Übung hinzufügen</button></div>
+ <div class="live-bottom"><button class="button primary" data-action="live-finish" data-date="${date}" data-id="${attr(sid)}">Training abschließen →</button><button class="button" data-action="close-modal">Pause / später fortsetzen</button><button class="button small quiet" data-action="live-confirm-discard" data-date="${date}" data-id="${attr(sid)}">Entwurf verwerfen …</button></div>`;
+ render();updateLiveRestTimer();
+ const current=document.querySelector('.modal'),currentActive=current?.querySelector('.live-exercise[open]');
+ if(current){if(previousActive===currentActive?.dataset.stepIndex)current.scrollTop=previousPos;else if(currentActive)current.scrollTop=Math.max(0,currentActive.offsetTop-current.offsetTop-95);}
+}
+function updateLiveRestTimer(){
+ const el=document.getElementById('live-timer');if(!el)return;
+ const draft=liveDraft(window.__liveDate,window.__liveSid);if(!draft)return;
+ const sec=Math.max(0,Math.ceil(((Number(draft.restUntil)||0)-Date.now())/1000));
+ el.textContent=draft.restUntil?(sec>0?`${String(Math.floor(sec/60)).padStart(2,'0')}:${String(sec%60).padStart(2,'0')}`:'Pause vorbei'):'Kein Timer';
+}
+function liveSetField(el){
+ const date=window.__liveDate,sid=window.__liveSid;
+ const draft=liveDraft(date,sid),idx=Number(el.dataset.step),name=el.dataset.field;
+ if(!draft||!Number.isInteger(idx)||!draft.steps[idx]||!name)return;
+ draft.steps[idx].draft[name]=el.value;
+ draft.updatedAt=new Date().toISOString();livePersist();
+}
+function liveNumber(x,min,max){
+ if(x===undefined||x===null||String(x).trim()==='')return null;
+ const n=Number(String(x).replace(',','.'));if(!Number.isFinite(n)||n<min||n>max)throw new Error('Zahlenwert außerhalb des gültigen Bereichs.');return n;
+}
+function liveRecord(date,sid,index){
+ const draft=liveDraft(date,sid),step=draft?.steps?.[index];if(!step||step.status==='skipped'||!['sets','attempts'].includes(step.mode))return;
+ if(step.records.length>=step.target){toast('Vorgesehene Anzahl erreicht. Weitere Arbeit bitte als Zusatzübung dokumentieren.');return;}
+ try{
+  const d=step.draft||{};let record={at:new Date().toISOString()};
+  if(step.mode==='sets'){
+   record.loadKg=liveNumber(d.loadKg,-200,500);
+   record.reps=liveNumber(d.reps??step.reps,0,500);
+   record.holdSeconds=liveNumber(d.holdSeconds??step.holdSeconds,0,1440);
+   record.rpe=liveNumber(d.rpe,1,10);
+   if(step.category==='finger'){
+    const edge=liveNumber(d.edgeMm??step.edgeMm,1,60);if(edge===null){toast('Bitte die tatsächlich verwendete Leistentiefe eingeben.');return;}record.edgeMm=edge;
+   }
+   if(step.perSide)record.side=['left','right'].includes(d.side)?d.side:(step.records.length%2===0?'left':'right');
+   if(record.loadKg===null&&record.reps===null&&record.holdSeconds===null){toast('Bitte mindestens Last, Wiederholungen oder Haltezeit angeben.');return;}
+  } else {
+   record.project=(d.project||step.project||step.name).trim().slice(0,120);
+   record.grade=(d.grade||'').trim().slice(0,32);
+   record.board=(d.board||step.board||'Wand').slice(0,40);
+   record.success=d.success==='yes'?'yes':'no';
+   record.rpe=liveNumber(d.rpe,1,10);
+  }
+  step.records.push(record);step.status='planned';
+  // Bei geänderter Last nur Last/RPE behalten, keine erreichte Wiederholung behaupten.
+  if(step.mode==='sets'){step.draft={loadKg:d.loadKg??'',edgeMm:d.edgeMm??step.edgeMm??'',side:step.perSide?(record.side==='left'?'right':'left'):undefined};}
+  else step.draft={...d,success:'no',rpe:''};
+  if(step.restSeconds&&step.records.length<step.target){draft.restUntil=Date.now()+step.restSeconds*1000;draft.restSeconds=step.restSeconds;}
+  draft.updatedAt=new Date().toISOString();updateState();openLive(date,sid);
+ }catch(err){toast(err.message);}
+}
+function liveUndo(date,sid,index){
+ const draft=liveDraft(date,sid),step=draft?.steps?.[index];if(!step||!step.records.length)return;
+ const r=step.records.pop();step.draft={...step.draft,...r,side:r.side,success:r.success};draft.restUntil=0;updateState();openLive(date,sid);
+}
+function liveMark(date,sid,index,status){
+ const draft=liveDraft(date,sid),step=draft?.steps?.[index];if(!step||!['done','planned','skipped'].includes(status))return;
+ if(step.mode==='run'&&status==='done'){
+  const d=step.draft||{};
+  try {const distanceKm=liveNumber(d.distanceKm,0,500),durationMinutes=liveNumber(d.durationMinutes,0,1440);if(distanceKm===null&&durationMinutes===null){toast('Beim Laufen bitte mindestens Distanz oder Dauer eintragen.');return;}step.records=[{at:new Date().toISOString(),distanceKm,durationMinutes}];}
+  catch(err){toast(err.message);return;}
+ }
+ if(step.mode==='block'&&status==='done')step.records=[{at:new Date().toISOString(),note:'Block abgeschlossen'}];
+ if(status==='planned'){step.records=[];step.draft={};}
+ step.status=status;draft.updatedAt=new Date().toISOString();updateState();openLive(date,sid);
+}
+function liveRestClear(date,sid){const d=liveDraft(date,sid);if(!d)return;d.restUntil=0;updateState();openLive(date,sid);}
+function liveAddExercise(date,sid){
+ const draft=liveDraft(date,sid),select=document.getElementById('live-extra-ex'),ex=PeakExercises.find(select?.value,state.customExercises);
+ if(!draft||!ex){toast('Bitte zuerst eine Übung auswählen.');return;}
+ if(draft.steps.length>=50){toast('Zu viele Übungen in einer Einheit.');return;}
+ draft.steps.push(liveStep(ex.name,ex.description||'Zusätzlich durchgeführt',null,ex));updateState();openLive(date,sid);
+}
+function livePerformed(step){return (step.records||[]).length>0||step.status==='done';}
+function openLiveFinish(date,sid){
+ const d=liveDraft(date,sid);if(!d)return;
+ if(!d.steps.some(livePerformed)){toast('Noch kein Satz oder Block protokolliert. Speichere zuerst deine tatsächliche Leistung.');return;}
+ const {count,total}=liveCounts(d);
+ modal=`<h2>Training abschließen</h2><p class="modal-sub">${esc(d.snapshot.title)} · ${count}/${total} Satz-/Blockeinträge · ohne Einträge bleiben Übungen unvollständig.</p>
+ <form id="live-finish-form" class="form-col" data-date="${date}" data-id="${attr(sid)}">
+  <div class="field"><label>Tatsächlicher Trainingstyp</label><select name="actualType">${Object.entries(LOG_TYPES).map(([k,v])=>`<option value="${k}" ${k===d.actualType?'selected':''}>${esc(v)}</option>`).join('')}</select></div>
+  <div class="form-grid"><div class="field"><label>Gesamt-RPE</label><select name="rpe"><option value="">Nicht erfasst</option>${Array.from({length:10},(_,i)=>`<option value="${i+1}">${i+1}/10</option>`).join('')}</select></div>
+  <div class="field"><label>Trainingsziel erreicht?</label><select name="quality"><option value="">Nicht bewertet</option><option value="ziel">Ja</option><option value="teilweise">Teilweise</option><option value="nicht">Nein</option></select></div></div>
+  <div class="form-grid"><div class="field"><label>Schulterschmerz 0–10 (optional)</label><input type="number" name="shoulder" min="0" max="10" inputmode="numeric"/></div><div class="field"><label>Fingerschmerz 0–10 (optional)</label><input type="number" name="fingerPain" min="0" max="10" inputmode="numeric"/></div></div>
+  <div class="field"><label>Notizen / Änderungen</label><textarea name="notes" rows="3" placeholder="Besonderheiten, Abweichungen, Gründe …"></textarea></div>
+  <p class="hint">Nur wirklich gespeicherte Sätze und Versuche werden in die Trainingshistorie übernommen. Der geplante Rude-Ablauf bleibt als Original gespeichert.</p>
+  <div class="modal-footer"><button type="submit" class="button primary">✓ Einheit endgültig speichern</button><button type="button" class="button quiet" data-action="resume-live" data-date="${date}" data-id="${attr(sid)}">Zurück zum Training</button></div>
+ </form>`;render();
+}
+function liveUnique(records,key){
+ const vals=records.map(x=>x[key]).filter(x=>x!==null&&x!==undefined&&x!=='');
+ return vals.length===records.length&&vals.every(x=>x===vals[0])?vals[0]:null;
+}
+function liveEntries(draft){
+ const rows=[];
+ for(const st of draft.steps){
+  const records=st.records||[];if(!records.length||st.mode==='info')continue;
+  const base={exerciseId:st.exerciseId,name:st.exerciseId?(PeakExercises.find(st.exerciseId,state.customExercises)?.name||st.name):st.name,
+   category:st.category,stress:st.stress,metric:st.metric,notes:st.name!==PeakExercises.find(st.exerciseId,state.customExercises)?.name?`Rude-Plan: ${st.name}`:'',setDetails:clone(records)};
+  if(st.mode==='sets')rows.push({...base,sets:records.length,reps:liveUnique(records,'reps'),holdSeconds:liveUnique(records,'holdSeconds'),loadKg:liveUnique(records,'loadKg'),edgeMm:liveUnique(records,'edgeMm')??st.edgeMm,
+   rpe:liveUnique(records,'rpe'),fingerGrip:st.category==='finger'?'half':'',fingerMode:st.category==='finger'?'nohang':'',loadBasis:st.category==='finger'?'total':''});
+  else if(st.mode==='attempts')rows.push({...base,sets:null,reps:null,attempts:records.length,project:liveUnique(records,'project')||st.project,grade:liveUnique(records,'grade')||'',board:liveUnique(records,'board')||st.board,
+   angle:st.angle??null,send:records.some(r=>r.success==='yes')?'yes':'no',rpe:liveUnique(records,'rpe')});
+  else if(st.mode==='run')rows.push({...base,distanceKm:records[0].distanceKm,durationMinutes:records[0].durationMinutes});
+  else if(st.mode==='block')rows.push({...base,sets:null,reps:null,notes:'Trainingsblock durchgeführt: '+st.name});
+ }
+ return rows;
+}
+function finishLive(date,sid,fd){
+ const draft=liveDraft(date,sid);if(!draft)return;
+ if(getLog(date,sid)?.status==='done'){toast('Diese Einheit ist bereits abgeschlossen.');return;}
+ let shoulder,fingerPain,rpe;
+ try{shoulder=liveNumber(fd.get('shoulder'),0,10);fingerPain=liveNumber(fd.get('fingerPain'),0,10);rpe=liveNumber(fd.get('rpe'),1,10);}catch(err){toast(err.message);return;}
+ const entries=liveEntries(draft),old=getLog(date,sid)||{};
+ const actualType=LOG_TYPES[String(fd.get('actualType'))]?String(fd.get('actualType')):draft.actualType;
+ const log={...old,status:'done',title:draft.snapshot.title,actualTitle:draft.snapshot.title,actualType,plannedSnapshot:clone(draft.snapshot),
+  snapshot:{...clone(draft.snapshot),type:actualType},completedAt:new Date().toISOString(),startedAt:draft.startedAt,
+  rpe,shoulder,fingerPain,quality:['ziel','teilweise','nicht'].includes(fd.get('quality'))?String(fd.get('quality')):'',
+  notes:String(fd.get('notes')||'').slice(0,2000),exerciseEntries:entries,logSchema:11,liveSummary:liveCounts(draft)};
+ if(entries.length)deriveLegacyMetrics(log);
+ state.logs[date] ||= {};state.logs[date][sid]=log;
+ delete state.liveSessions[liveKey(date,sid)];pendingQuickSessionId=null;modal='';
+ updateState();toast('Training gespeichert · alle protokollierten Sätze übernommen.');
+}
+function openLiveSummaryEdit(date,sid){
+ const log=getLog(date,sid);if(!log||log.status!=='done')return;
+ const options=(value,values)=>`<option value="">Nicht erfasst</option>${values.map(v=>`<option value="${v}" ${Number(value)===v?'selected':''}>${v}</option>`).join('')}`;
+ modal=`<h2>Live-Training · Abschluss bearbeiten</h2><p class="modal-sub">Einzelsätze und Versuche bleiben unverändert. Nur Abschlusswerte und Notizen ändern sich.</p>
+ <form id="live-edit-summary-form" data-date="${date}" data-id="${attr(sid)}" class="form-col">
+ <div class="form-grid"><div class="field"><label>Gesamt-RPE</label><select name="rpe">${options(log.rpe,Array.from({length:10},(_,i)=>i+1))}</select></div>
+ <div class="field"><label>Ziel erreicht?</label><select name="quality"><option value="">Nicht bewertet</option>${[['ziel','Ja'],['teilweise','Teilweise'],['nicht','Nein']].map(([v,t])=>`<option value="${v}" ${log.quality===v?'selected':''}>${t}</option>`).join('')}</select></div>
+ <div class="field"><label>Schulterschmerz 0–10</label><select name="shoulder">${options(log.shoulder,Array.from({length:11},(_,i)=>i))}</select></div>
+ <div class="field"><label>Fingerschmerz 0–10</label><select name="fingerPain">${options(log.fingerPain,Array.from({length:11},(_,i)=>i))}</select></div></div>
+ <div class="field"><label>Notizen</label><textarea name="notes" rows="3">${esc(log.notes||'')}</textarea></div>
+ <div class="panel"><strong>Gespeicherte Einzelsätze und Versuche</strong>${log.exerciseEntries.map(x=>`<div class="log-card"><strong>${esc(x.name)}</strong><div class="hint">${esc(entryBrief(x))}</div>${(x.setDetails||[]).map((r,i)=>`<div class="mini">${i+1}. ${esc(liveRowSummary(r))}</div>`).join('')}</div>`).join('')}</div>
+ <div class="modal-footer"><button class="button primary" type="submit">✓ Änderungen speichern</button><button type="button" class="button" data-action="open-session" data-date="${date}" data-id="${attr(sid)}">Zurück</button></div></form>`;render();
+}
+function saveLiveSummary(date,sid,fd){
+ const log=getLog(date,sid);if(!log||log.status!=='done')return;
+ try {log.rpe=liveNumber(fd.get('rpe'),1,10);log.shoulder=liveNumber(fd.get('shoulder'),0,10);log.fingerPain=liveNumber(fd.get('fingerPain'),0,10);}catch(err){toast(err.message);return;}
+ log.quality=['ziel','teilweise','nicht'].includes(fd.get('quality'))?String(fd.get('quality')):'';
+ log.notes=String(fd.get('notes')||'').slice(0,2000);modal='';updateState();toast('Abschlusswerte geändert. Einzelsätze bleiben erhalten.');
+}
+function liveConfirmDiscard(date,sid){
+ const draft=liveDraft(date,sid);if(!draft)return;
+ modal=`<h2>Live-Entwurf verwerfen?</h2><p class="modal-sub">Das entfernt ausschließlich die noch nicht abgeschlossene Live-Aufzeichnung, nicht den ursprünglichen Trainingsplan oder frühere Trainingseinträge.</p>
+ <div class="modal-footer"><button class="button" data-action="resume-live" data-date="${date}" data-id="${attr(sid)}">Weiter trainieren</button><button class="button quiet" data-action="live-discard" data-date="${date}" data-id="${attr(sid)}">Entwurf löschen</button></div>`;render();
+}
+function liveDiscard(date,sid){
+ if(!liveDraft(date,sid))return;
+ delete state.liveSessions[liveKey(date,sid)];modal='';cleanupQuickSession();updateState();toast('Nur der Live-Entwurf wurde verworfen.');
+}
+
 function openSession(date,sid){
   const s=getById(date,sid);if(!s){toast('Einheit nicht gefunden.');return;}
   const log=getLog(date,s.id),old=log?.status==='done';
@@ -625,7 +938,7 @@ function openSession(date,sid){
   ${s.adaptive?`<div class="panel adaptive-explain"><div class="pills">${adaptiveTag(s)}</div><p class="hint" style="margin:10px 0 0">${esc(s.adaptive.reasons.length?s.adaptive.reasons.join(' · '):'Plan nach Blockphase, Tagescheck und dokumentierten Einheiten.')}</p>${!s.adaptive.hasCheckin?`<button class="button small" style="margin-top:10px" data-action="open-checkin" data-date="${date}">Tagesform eintragen</button>`:''}</div>`:''}<div class="subhead">GEPLANTER ABLAUF</div>${stepList(s.steps)}${old&&log.actualType&&log.actualType!==s.type?`<p class="hint" style="margin:10px 0">Tatsächlich: ${esc(LOG_TYPES[log.actualType]||log.actualType)}. Der ursprünglich geplante Ablauf wurde nicht als absolviert gewertet.</p>`:''}
   ${log?.exerciseEntries?.length?`<div class="panel" style="margin-top:12px"><div class="subhead" style="margin-top:0">TATSÄCHLICHE ÜBUNGEN</div>${log.exerciseEntries.map(x=>`<div class="log-card"><strong>${esc(x.name||'Übung')}</strong><div class="hint">${esc(entryBrief(x))}</div></div>`).join('')}</div>`:''}
   ${log?.notes?`<div class="panel" style="margin-top:12px"><div class="subhead" style="margin-top:0">DEINE NOTIZEN</div><p style="margin:0;font-size:13px">${esc(log.notes)}</p></div>`:''}
-  <div class="modal-footer">${s.type!=='rest'?`<button class="button primary" data-action="complete-session" data-date="${date}" data-id="${attr(s.id)}">${old?'Log bearbeiten':'✓ Training protokollieren'}</button>`:''}<button class="button" data-action="edit-session" data-date="${date}" data-id="${attr(s.id)}">Bearbeiten</button></div>
+  <div class="modal-footer">${s.type!=='rest'&&!old?`<button class="button primary" data-action="start-live" data-date="${date}" data-id="${attr(s.id)}">${state.liveSessions?.[liveKey(date,s.id)]?'▶ Training fortsetzen':'▶ Training starten · Live'}</button>`:''}${s.type!=='rest'?`<button class="button" data-action="complete-session" data-date="${date}" data-id="${attr(s.id)}">${old?'Log bearbeiten':'Nachträglich protokollieren'}</button>`:''}<button class="button" data-action="edit-session" data-date="${date}" data-id="${attr(s.id)}">Bearbeiten</button></div>
   ${s.type!=='rest'?`<div class="button-group" style="margin-top:12px"><button class="button small" data-action="single-ics" data-date="${date}" data-id="${attr(s.id)}">◷ In Apple Kalender übernehmen · ${state.settings.alertMinutes} Min. vorher</button></div>`:''}
   <div class="button-group" style="margin-top:10px"><button class="button small quiet" data-action="move-session" data-date="${date}" data-id="${attr(s.id)}">↗ Verschieben</button><button class="button small quiet" data-action="skip-session" data-date="${date}" data-id="${attr(s.id)}">${log?.status==='skipped'?'Wieder aktivieren':'Ausfallen lassen'}</button><button class="button small quiet" data-action="close-modal">Schließen</button></div>`;
   render();
@@ -648,6 +961,7 @@ function planSuggestions(s){
 }
 function openComplete(date,sid,preselectedExerciseId=null){
  const s=getById(date,sid),log=getLog(date,sid)||{};if(!s)return;
+ if(log.logSchema===11&&log.exerciseEntries?.some(x=>Array.isArray(x.setDetails))){openLiveSummaryEdit(date,sid);return;}
  const isFree=s.origin==='custom'&&!!pendingQuickSessionId&&pendingQuickSessionId===sid;
  const prev=log.actualType||log.snapshot?.type||s.type;
  const chosen=LOG_TYPES[prev]?prev:'other';
@@ -670,7 +984,7 @@ function openComplete(date,sid,preselectedExerciseId=null){
  <div class="field"><label>Ziel erreicht?</label><select name="quality"><option value="">Nicht bewertet</option><option value="ziel" ${log.quality==='ziel'?'selected':''}>Ja</option><option value="teilweise" ${log.quality==='teilweise'?'selected':''}>Teilweise</option><option value="nicht" ${log.quality==='nicht'?'selected':''}>Nein</option></select></div></div>
  <details ${log.shoulder!==null&&log.shoulder!==undefined||log.fingerPain!==null&&log.fingerPain!==undefined?'open':''}><summary>Beschwerden / Ergänzungen (optional)</summary><div class="form-grid">${entrySelect('shoulder','Schulterschmerz nach Training',Array.from({length:11},(_,i)=>[String(i),i+' / 10']),log)}${entrySelect('fingerPain','Fingerschmerz nach Training',Array.from({length:11},(_,i)=>[String(i),i+' / 10']),log)}</div></details>
  <div class="field"><label>Kurze Notiz (optional)</label><textarea name="notes" rows="2" maxlength="2000" placeholder="Besonderheiten, neue Bestwerte, Planänderungen …">${esc(log.notes||'')}</textarea></div></div>
- <div class="modal-footer"><button type="submit" class="button primary">✓ Training speichern</button><button type="button" class="button quiet" data-action="${isFree?'close-modal':'open-session'}" ${isFree?'':`data-date="${date}" data-id="${attr(sid)}"`}>Abbrechen</button></div></form>`;
+ <div class="modal-footer"><button type="submit" class="button primary">✓ Training speichern</button>${log.status!=='done'?`<button type="button" class="button" data-action="start-live" data-date="${date}" data-id="${attr(sid)}">▶ Jetzt live tracken</button>`:''}<button type="button" class="button quiet" data-action="${isFree?'close-modal':'open-session'}" ${isFree?'':`data-date="${date}" data-id="${attr(sid)}"`}>Abbrechen</button></div></form>`;
  render();
 }
 function openEdit(date,sid){
@@ -784,6 +1098,18 @@ function registerActions(){
       }
       case 'choose-date':selectedDate=d;if(calendarMode==='month'&&parseDate(d).getMonth()!==parseDate(calendarAnchor).getMonth())calendarAnchor=d;render();break;
       case 'open-session':openSession(d,sid);break;
+      case 'start-live':startLive(d,sid);break;
+      case 'resume-live':openLive(d,sid);break;
+      case 'live-record':liveRecord(d,sid,Number(el.dataset.step));break;
+      case 'live-undo':liveUndo(d,sid,Number(el.dataset.step));break;
+      case 'live-step-done':liveMark(d,sid,Number(el.dataset.step),'done');break;
+      case 'live-step-skip':liveMark(d,sid,Number(el.dataset.step),'skipped');break;
+      case 'live-step-reset':liveMark(d,sid,Number(el.dataset.step),'planned');break;
+      case 'live-rest-clear':liveRestClear(d,sid);break;
+      case 'live-add-ex':liveAddExercise(d,sid);break;
+      case 'live-finish':openLiveFinish(d,sid);break;
+      case 'live-confirm-discard':liveConfirmDiscard(d,sid);break;
+      case 'live-discard':liveDiscard(d,sid);break;
       case 'complete-session':openComplete(d,sid);break;
       case 'open-checkin':openCheckin(d);break;
       case 'open-coach':openCoach(d||dateKey(new Date()));break;
@@ -815,10 +1141,11 @@ function registerActions(){
       }
     }
   });
-  document.addEventListener('input',e=>{if(e.target.id==='ex-search')filterLibrary();if(e.target.id==='exercise-picker-search')filterExercisePicker();});
+  document.addEventListener('input',e=>{if(e.target.id==='ex-search')filterLibrary();if(e.target.id==='exercise-picker-search')filterExercisePicker();if(e.target.matches('[data-live-field]'))liveSetField(e.target);});
   document.addEventListener('change',async e=>{
     if(e.target.id==='ex-filter'){filterLibrary();return;}
     const el=e.target;
+    if(el.matches('[data-live-field]')){liveSetField(el);return;}
     if(el.id==='import-file'&&el.files?.[0]){
       try{const file=el.files[0];if(file.size>5_000_000)throw new Error('Backup-Datei zu groß.');const data=JSON.parse(await file.text());const parsed=safeState(data);if(!confirm('Bestehende PeakPlan-Daten vollständig durch dieses Backup ersetzen?'))return;state=parsed;selectedDate=dateKey(new Date());calendarAnchor=selectedDate;view='today';updateState();toast('Backup eingelesen.');}
       catch(err){toast('Import fehlgeschlagen: '+err.message);}finally{el.value='';}return;
@@ -838,7 +1165,7 @@ function registerActions(){
     }
   });
   document.addEventListener('submit',e=>{
-    if(!['edit-form','complete-form','move-form','checkin-form','create-exercise-form'].includes(e.target.id))return;
+    if(!['edit-form','complete-form','move-form','checkin-form','create-exercise-form','live-finish-form','live-edit-summary-form'].includes(e.target.id))return;
     e.preventDefault();const form=e.target,fd=new FormData(form),date=form.dataset.date,sid=form.dataset.id;
     if(form.id==='create-exercise-form'){
       const name=String(fd.get('name')||'').trim().slice(0,90),category=String(fd.get('category')||'');
@@ -855,6 +1182,8 @@ function registerActions(){
       editSave(date,sid,{date:target,title:String(fd.get('title')).trim().slice(0,110),time:String(fd.get('time')),type:TYPES[String(fd.get('type'))]?String(fd.get('type')):'other',duration:Number(fd.get('duration'))||0,description:String(fd.get('description')||'').trim().slice(0,250),steps});
     }
     if(form.id==='move-form'){moveSave(date,sid,String(fd.get('target')));}
+    if(form.id==='live-finish-form'){finishLive(date,sid,fd);return;}
+    if(form.id==='live-edit-summary-form'){saveLiveSummary(date,sid,fd);return;}
     if(form.id==='complete-form'){
       const s=getById(date,sid);if(!s)return;
       const old=getLog(date,sid)||{};
@@ -877,7 +1206,11 @@ function registerActions(){
 }
 async function init(){
   const saved=await readState();if(saved){try{state=safeState(saved);}catch{state=initialState();}}
-  registerActions();render();
+  registerActions();
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')writeState().catch(()=>{});});
+  window.addEventListener('pagehide',()=>{writeState().catch(()=>{});});
+  render();
+  setInterval(updateLiveRestTimer,1000);
   if('serviceWorker' in navigator && location.protocol==='https:')navigator.serviceWorker.register('./sw.js').catch(()=>{});
 }
 init();
