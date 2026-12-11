@@ -1,6 +1,6 @@
-/* PeakPlan v11: Neue Dateien sofort laden, bei Offline-Verbindung aus Cache bedienen. */
-const VERSION = 'peakplan-v11.0.0';
-const ASSETS = ['./exercise-library.js?v=11', './', './index.html', './style.css?v=11', './app.js?v=11', './rude-plan.js?v=11', './coach-engine.js?v=11', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
+/* PeakPlan v12: Neue Dateien sofort laden, bei Offline-Verbindung aus Cache bedienen. */
+const VERSION = 'peakplan-v12.0.0';
+const ASSETS = ['./exercise-library.js?v=12', './', './index.html', './style.css?v=12', './progress-engine.js?v=12', './app.js?v=12', './rude-plan.js?v=12', './coach-engine.js?v=12', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(VERSION).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting()));
 });

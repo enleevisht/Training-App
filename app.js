@@ -1,4 +1,4 @@
-/* PeakPlan v11 — RUDE-Makroplan plus persistentes Live-Training pro Satz/Versuch. */
+/* PeakPlan v12 — datentreue Fortschrittsmessungen und adaptive RUDE-Kalenderverschiebung. */
 'use strict';
 
 const WEEKDAYS = ['Mo','Di','Mi','Do','Fr','Sa','So'];
@@ -97,7 +97,7 @@ const DEFAULT_WEEK = [
 
 function initialState(){return {version:1,week:structuredClone(DEFAULT_WEEK),exceptions:{},logs:{},settings:{alertMinutes:60,exportDays:90,reminderRelease:2,adaptiveEnabled:true,blockStart:dateKey(new Date()),rollingStart:dateKey(new Date()),scheduleMode:'rolling',planMode:'rude',rudeStart:'2026-12-01',rudeTarget:'2027-04-05',rudeCalendarAnchor:'2026-12-01',rudeAutoCalendar:true,recoveryDays:2,trainingTime:'18:00',boardChoice:'home',weakness:'tension',coachMode:'auto',fingerMethod:'nohang',edgeDepth:12,lastIcsSignature:"",lastIcsAt:"",lastIcsCount:0},checkins:{},liveSessions:{},customExercises:[],createdAt:new Date().toISOString()};}
 /* v3: Lokaler, transparenter Adaptionsalgorithmus. Keine Cloud, keine Black-Box-Prognose. */
-const ADAPTIVE_VERSION = 11;
+const ADAPTIVE_VERSION = 12;
 function historyBefore(date,days=28){
   const start=plusDays(date,-days);
   return Object.entries(state.logs).flatMap(([d,byId])=>{
@@ -250,6 +250,7 @@ function getSessions(date){
  }
  for(const entry of ex.added||[]){
   const raw={...clone(entry),origin:entry.origin||'custom'};
+  if(state.logs[date]?.[raw.id]?.status==='moved')continue;
   if(raw.templateId==='rude_accessory'&&!raw.steps?.length)raw.steps=PeakRude.spec.accessory.exercises.map(x=>[x.exercise,PeakRude.format(x)]);
   const saved=state.logs[date]?.[raw.id];
   result.push(saved?.status==='done'?(saved.plannedSnapshot||saved.snapshot||raw):(raw.origin==='coach'?{...adaptedProgram(raw,date),date}:raw));
@@ -266,10 +267,18 @@ function getSessions(date){
  // den Trainingslogs überschrieben oder durch ein bloßes Update entfernt.
  if(state.settings.planMode==='rude'&&state.settings.rudeAutoCalendar!==false){
   const generated=PeakRude.automaticSession(state,date);
-  const existing=(ex.added||[]).length>0||result.length>0||Object.values(state.logs[date]||{}).some(log=>log?.status==='done'&&log?.snapshot?.type!=='rest');
+  // Ein zusätzliches freies Training darf eine unverrichtete RUDE-Schlüsseleinheit nicht unsichtbar machen.
+  // Nur explizit geänderte / verschobene / bereits protokollierte Originaltermine unterdrücken sie.
+  const keyGenerated=['rude_a','rude_b'].includes(generated?.templateId);
+  const overrides=result.some(x=>x.id===generated?.id||x.sourceSessionId===generated?.id||(
+    keyGenerated&&x.templateId===generated.templateId));
+  const existing=overrides||(!keyGenerated&&result.some(x=>x.type!=='rest'));
   if(generated&&!existing){
    const saved=state.logs[date]?.[generated.id];
-   result.push(saved?.status==='done'?(saved.plannedSnapshot||saved.snapshot||generated):generated);
+   if(saved?.status==='moved'){
+    // Verschobener Originaltermin darf nicht am alten Datum wieder auftauchen.
+    if(generated.type==='rest')result.push({...generated,id:'rude-recovery-'+date});
+   }else result.push(saved?.status==='done'?(saved.plannedSnapshot||saved.snapshot||generated):generated);
   }
  }
  return result.sort((a,b)=>String(a.time).localeCompare(String(b.time)));
@@ -289,10 +298,18 @@ async function readState(){
   try {const db=await openDb();return await new Promise((resolve,reject)=>{const tx=db.transaction('data','readonly');const req=tx.objectStore('data').get('state');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});}
   catch(e){try{return JSON.parse(localStorage.getItem('peakplan-state')||'null');}catch{return null;}}
 }
-async function writeState(){
-  const snapshot=clone(state);
-  try {const db=await openDb();return await new Promise((resolve,reject)=>{const tx=db.transaction('data','readwrite');tx.objectStore('data').put(snapshot,'state');tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);});}
+let stateWriteQueue=Promise.resolve();
+function writeState(){
+ const snapshot=clone(state);
+ const write=async()=>{
+  try {const db=await openDb();await new Promise((resolve,reject)=>{
+    const tx=db.transaction('data','readwrite');tx.objectStore('data').put(snapshot,'state');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);
+  });db.close();}
   catch(e){localStorage.setItem('peakplan-state',JSON.stringify(snapshot));}
+ };
+ // Einzelsätze werden seriell gespeichert; eine ältere Transaktion kann keinen neueren Stand überschreiben.
+ stateWriteQueue=stateWriteQueue.then(write,write);
+ return stateWriteQueue;
 }
 function safeState(data){
   if(!data||typeof data!=='object'||data.version!==1||!Array.isArray(data.week)||data.week.length!==7)throw new Error('Ungültige oder inkompatible Sicherungsdatei.');
@@ -337,7 +354,7 @@ function toast(message){const old=document.querySelector('.toast');if(old)old.re
 
 function render(){
   const root=document.getElementById('app');
-  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v11</span></div></header>
+  root.innerHTML=`<div class="app-shell"><header class="topbar"><div class="logo-wrap"><div class="brand-mark">P.</div><div><div class="brand-name">PeakPlan</div><div class="eyebrow">BOULDER · STRENGTH · RUN</div></div></div><div class="top-date">${esc(niceDate(dateKey(new Date()),true))}<br/><span>Dein Trainingscockpit · v12</span></div></header>
   ${view==='today'?renderToday():view==='calendar'?renderCalendar():view==='library'?renderLibrary():view==='progress'?renderProgress():renderSettings()}
   </div><nav class="nav"><div class="nav-inner">${navButton('today','⌂','Heute')}${navButton('calendar','▦','Kalender')}${navButton('library','▤','Übungen')}${navButton('progress','↗','Fortschritt')}${navButton('settings','⚙','Plan & Backup')}</div></nav>
   ${modal?`<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true" aria-label="Trainingsdetails">${modal}</section></div>`:''}`;
@@ -348,8 +365,12 @@ function rollingSuggestion(date){
   const slot=PeakRude.calendarSlot(state,date),sessions=getSessions(date),next=sessions.find(x=>x.type!=='rest')||sessions[0];
   if(!slot)return '<section class="panel"><strong>Außerhalb des Rude-Trainingszeitraums</strong><p class="hint">Start- und Zieltermin unter Plan & Backup bearbeiten.</p></section>';
   const status=slot.phase==='taper'?`Taper · ${slot.taper?.name||'Regeneration'}`:`Mikrozyklus · Tag ${slot.microDay||'–'}/6`;
+  const lastHeavy=PeakRude.completed(state,plusDays(date,-1)).at(-1);
+  const minDate=lastHeavy?plusDays(lastHeavy.date,Math.max(2,Number(state.settings.recoveryDays)||2)+1):null;
+  const conflict=lastHeavy&&date<minDate&&sessions.some(x=>['rude_a','rude_b'].includes(x.templateId)&&!['done','skipped','moved'].includes(getLog(date,x.id)?.status));
   return `<section class="panel rolling-coach"><div class="between"><div><div class="eyebrow">BEREITS VORGEPLANNT · RUDE 8B+</div><h2 style="margin:6px 0 0">${esc(next?.title||'Heute frei')}</h2></div><span class="pill ${slot.key==='rest'?'blue':'lime'}">${esc(status)}</span></div>
   <p class="hint" style="margin:9px 0">${esc(date)} · Phase: ${esc(slot.name)} · Woche ${slot.macroWeek}/18. Der Termin wurde aus dem Original-Mikrozyklus erzeugt. Du kannst ihn öffnen, verschieben oder eine Abweichung dokumentieren.</p>
+  ${conflict?`<p class="warning">Erholungskonflikt: Letzte schwere Einheit ${esc(lastHeavy.date)}. Nächster Schlüsselreiz frühestens ${esc(minDate)}. Bitte die manuell gesetzte Einheit verschieben; der automatische Mikrozyklus wird bereits angepasst.</p>`:''}
   ${next?`<button class="button primary" data-action="open-session" data-date="${date}" data-id="${attr(next.id)}">Tagesprogramm ansehen →</button>`:''}
   <button class="button quiet" data-action="free-log" data-date="${date}">Anderes Training erfassen</button></section>`;
  }
@@ -436,14 +457,42 @@ function renderCalendar(){
   <div class="panel" style="margin-top:12px"><div class="between"><strong style="font-size:13px">Erinnerung 1 Stunde vorher</strong><button class="button small quiet" data-action="nav" data-view="settings">Einrichten →</button></div>${reminderSummary()}<p class="hint" style="margin:8px 0 0">Apple Kalender übernimmt nach dem Import die Erinnerung auch bei geschlossener PeakPlan-App. Bei Änderungen erneut abgleichen.</p></div>`;
 }
 function renderProgress(){
-  const entries=allLogs();
-  const series=[['Fingerkraft · standardisierter Half-Crimp 5 s','finger','kg'],['Weighted Pull-ups · 3 Wiederholungen','pullup','kg'],['Laufen · Distanz','distance','km']];
-  return `<div class="eyebrow">DEINE TRAININGSHISTORIE</div><h1 style="font-size:29px;margin:7px 0 0">Fortschritt</h1><p class="hint" style="margin:7px 0 20px">Die Diagramme entstehen ausschließlich aus deinen tatsächlich protokollierten Trainingseinheiten. Die Übungsstatistik berücksichtigt auch abweichende Trainings. Die Diagramme verwenden standardisierte Protokolle (Finger: Methode/Leiste aus den Einstellungen, Half-Crimp, 5 s; Pull-ups: 3 Wiederholungen). Abweichende Übungen bleiben im Protokoll erhalten. Es werden keine Werte erfunden.</p>
-  <div class="cards"><div class="stat-card"><div class="stat-label">Einheiten gesamt</div><div class="stat-val">${entries.length}</div></div><div class="stat-card"><div class="stat-label">Letzte 7 Tage</div><div class="stat-val">${countDone(7)}</div></div></div>
-  ${series.map(([title,key,unit])=>{const points=entries.filter(e=>Number.isFinite(Number(e.log[key]))&&String(e.log[key]??'')!==''&&(key!=='finger'||(e.log.fingerMode===state.settings.fingerMethod&&Number(e.log.fingerEdge)===Number(state.settings.edgeDepth)&&e.log.fingerHold===5&&e.log.fingerGrip==='half'))&&(key!=='pullup'||Number(e.log.pullupReps)===3)).map(e=>({date:e.date,value:Number(e.log[key])})).reverse();return `<div class="section-head"><h2>${esc(title)}</h2><span class="mini">${points.length} Messwerte</span></div><div class="panel">${points.length?svgChart(points,unit):`<div class="empty">Noch keine vergleichbaren Messwerte mit diesem Standardprotokoll. Andere Varianten bleiben im Übungsverlauf erhalten.</div>`}</div>`;}).join('')}
-  <div class="section-head"><h2>Board-Transfer</h2></div><div class="panel"><strong>${esc(PeakCoach.boardTrend(state,dateKey(new Date())).message)}</strong><p class="hint" style="margin:8px 0 0">Bewertung nur aus protokollierten Durchstiegen und Versuchen, keine automatische Umrechnung von Schwierigkeitssystemen.</p></div>
-  <div class="section-head"><h2>Dokumentierte Übungen</h2></div><div class="panel">${exerciseSummary(entries)}</div>
-  <div class="section-head"><h2>Trainingstagebuch</h2><button class="button small primary" data-action="free-log">+ Freies Training</button></div><div class="panel">${entries.length?entries.slice(0,30).map(e=>`<div class="log-card"><div class="between"><strong>${esc(e.log.title||'Training')}</strong><span class="mini">${esc(niceDate(e.date,true))}</span></div><div class="hint">RPE ${esc(e.log.rpe||'–')} ${e.log.finger?'· Finger '+esc(e.log.finger)+' kg':''}${e.log.pullup?' · Pull-up +'+esc(e.log.pullup)+' kg':''}${e.log.distance?' · '+esc(e.log.distance)+' km':''}</div>${e.log.notes?`<div class="hint" style="margin-top:4px">${esc(e.log.notes)}</div>`:''}</div>`).join(''):'<div class="empty">Dein Log ist noch leer. Starte mit deiner nächsten Einheit.</div>'}</div>`;
+ const m=PeakMetrics.gather(state.logs),entries=m.sessions;
+ const finger=PeakMetrics.fingerGroups(m.finger),pull=PeakMetrics.pullGroups(m.pull),other=PeakMetrics.otherGroups(m.other);
+ const runsDist=PeakMetrics.daySeries(m.runs.filter(x=>x.dist!==null).map(x=>({...x,value:x.dist})));
+ const runsTime=PeakMetrics.daySeries(m.runs.filter(x=>x.minutes!==null).map(x=>({...x,value:x.minutes})));
+ const boulderAttempts=PeakMetrics.daySeries(m.board.map(x=>({...x,value:x.attempts})));
+ const boulderSends=PeakMetrics.daySeries(m.board.map(x=>({...x,value:x.successes})));
+ const sessionsDaily=PeakMetrics.daySeries(entries.map(x=>({...x,value:1})));
+ const completedTypes=Object.entries(LOG_TYPES).map(([k,label])=>({label,count:entries.filter(x=>x.type===k).length})).filter(x=>x.count);
+ const chart=(key,points,unit,detail='')=>`<div class="section-head"><h3>${esc(key)}</h3><span class="mini">${points.length} Trainingstage</span></div><div class="panel">${svgChart(points,unit)}${detail?`<p class="hint" style="margin:8px 0 0">${esc(detail)}</p>`:''}</div>`;
+ const groupChart=(g,unit)=>`<details class="panel"><summary><strong>${esc(g.key)}</strong><span class="mini"> · ${g.totalSets} Sätze, ${g.points.length} Einheiten</span></summary>${svgChart(g.points,unit)}<p class="hint">Höchster erfasster Ist-Wert der jeweiligen Übung je Einheit; Rohsätze bleiben im Trainingsprotokoll. Kein errechneter Maximalwert.</p></details>`;
+ const rawSets=m.finger.length+m.pull.length+m.other.length;
+ const times=entries.filter(x=>x.rpe!==null).map(x=>({date:x.date,value:x.rpe})).sort((a,b)=>a.date.localeCompare(b.date));
+ return `<div class="eyebrow">TRAININGSHISTORIE · V12</div><h1 style="font-size:29px;margin:7px 0 0">Fortschritt</h1>
+  <p class="hint" style="margin:7px 0 16px">Grundlage sind <strong>abgeschlossene, tatsächlich dokumentierte Einheiten</strong> – einschließlich verschobener oder frei gewählter Trainings. Geplante und ausgelassene Einheiten werden nicht als Leistung gezählt. Unterschiedliche Messprotokolle werden getrennt.</p>
+  <div class="cards"><div class="stat-card"><div class="stat-label">Abgeschlossene Einheiten</div><div class="stat-val">${entries.length}</div></div><div class="stat-card"><div class="stat-label">Erfasste Einzelsätze / Werte</div><div class="stat-val">${rawSets}</div></div></div>
+  <div class="panel"><strong>Abdeckung nach Trainingsart</strong><p class="hint">${completedTypes.map(x=>`${esc(x.label)}: ${x.count}`).join(' · ')||'Noch keine abgeschlossene Einheit'}</p><p class="hint">${m.issues.length} nicht vollständig vergleichbare Messwerte (siehe Datenprüfung). Diese Einheiten sind trotzdem in der Historie enthalten.</p></div>
+  <div class="section-head"><h2>Trainingshäufigkeit</h2></div><div class="panel">${sessionsDaily.length?svgChart(sessionsDaily,'Einheiten'):'<div class="empty">Noch keine Einheiten abgeschlossen.</div>'}</div>
+  <div class="section-head"><h2>Fingerkraft · getrennte Protokolle</h2><span class="mini">${finger.length} Messreihen</span></div>
+  <p class="hint">15 mm / 5 Sekunden und 15 mm / 7 Sekunden erscheinen in getrennten Messreihen, ebenso 10 mm und andere Leisten. Links/rechts und Hänge- versus Pickup-Last werden nicht vermischt.</p>
+  ${finger.length?finger.map(g=>groupChart(g,'kg')).join(''):'<div class="panel empty">Keine vollständig protokollierten Fingerkraft-Sätze. Unvollständige Einträge siehe Datenprüfung.</div>'}
+  <div class="section-head"><h2>Weighted Pull-ups · Zusatzlast</h2><span class="mini">${pull.length} Messreihen</span></div>
+  ${pull.length?pull.map(g=>groupChart(g,'kg')).join(''):'<div class="panel empty">Noch keine vergleichbaren Pull-up-Sätze.</div>'}
+  <div class="section-head"><h2>Boulder / Projekte</h2><span class="mini">${m.board.length} Übungsblöcke</span></div>
+  ${boulderAttempts.length?chart('Dokumentierte Versuche',boulderAttempts,'Versuche'):'<div class="panel empty">Noch keine Boulderversuche dokumentiert.</div>'}
+  ${boulderSends.length?chart('Gelungene Versuche',boulderSends,'gelungen','Keine automatische Umrechnung von Bouldergraden; ein gelungener Versuch ist keine zusätzliche Route.'):''}
+  ${m.board.length?`<details class="panel"><summary><strong>Projektergebnisse · ${m.board.length} Übungsblöcke</strong></summary>${m.board.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="log-card"><strong>${esc(x.date)} · ${esc(x.project)}</strong><p class="hint">${esc(x.board||'Board nicht erfasst')} · ${esc(x.grade||'Grad offen')} · ${x.attempts} Versuche · ${x.successes} gelungene</p></div>`).join('')}</details>`:''}
+  <div class="section-head"><h2>Laufen</h2><span class="mini">${m.runs.length} Laufprotokolle</span></div>
+  ${runsDist.length?chart('Tatsächliche Laufdistanz',runsDist,'km'):'<div class="panel empty">Noch keine Laufdistanz gespeichert.</div>'}
+  ${runsTime.length?chart('Tatsächliche Laufdauer',runsTime,'min'):''}
+  <div class="section-head"><h2>Weitere Übungen · Zugkraft, Rumpf, Beine, Ausgleich</h2><span class="mini">${other.length} Messreihen</span></div>
+  ${other.length?other.map(g=>groupChart(g,g.key.split(' · ').at(-1))).join(''):'<div class="panel empty">Noch keine vergleichbaren Einzelwerte weiterer Übungen.</div>'}
+  <div class="section-head"><h2>Belastungsempfinden</h2></div>${times.length?`<div class="panel">${svgChart(times,'RPE')}<p class="hint">RPE ist subjektiv und wird als gemeldeter Wert angezeigt, nicht als objektiver Erholungswert.</p></div>`:'<div class="panel empty">Noch keine Gesamt-RPE gespeichert.</div>'}
+  <details class="panel" ${m.issues.length?'open':''}><summary><strong>Datenprüfung · ${m.issues.length} unvollständige Messwerte</strong></summary><p class="hint">Die Werte fehlen nicht aus dem Trainingstagebuch, sind aber für einen vergleichbaren Verlauf nicht ausreichend standardisiert. Keine erfundenen Lasten oder Griffarten.</p>${m.issues.length?m.issues.map(i=>`<div class="log-card"><strong>${esc(i.date)} · ${esc(i.name)}</strong><div class="hint">${esc(i.reason)}</div></div>`).join(''):'<p class="hint">Keine Datenlücken erkannt.</p>'}</details>
+  <div class="section-head"><h2>Board-Transfer</h2></div><div class="panel"><strong>${esc(PeakCoach.boardTrend(state,dateKey(new Date())).message)}</strong><p class="hint" style="margin:8px 0 0">Nur tatsächliche Durchstiege/Versuche; keine automatische Umrechnung von Graden.</p></div>
+  <div class="section-head"><h2>Dokumentierte Übungen</h2></div><div class="panel">${exerciseSummary(allLogs())}</div>
+  <div class="section-head"><h2>Vollständiges Trainingstagebuch</h2><button class="button small primary" data-action="free-log">+ Freies Training</button></div><details class="panel" open><summary><strong>Alle ${entries.length} abgeschlossenen Einheiten</strong></summary>${entries.length?entries.map(e=>`<div class="log-card"><div class="between"><strong>${esc(e.title)}</strong><span class="mini">${esc(niceDate(e.date,true))}</span></div><div class="hint">${esc(LOG_TYPES[e.type]||e.type)} · RPE ${esc(e.rpe??'–')} · ${e.count} dokumentierte Übungen</div>${e.log.notes?`<p class="hint">${esc(e.log.notes)}</p>`:''}</div>`).join(''):'<div class="empty">Noch keine Trainingsprotokolle gespeichert.</div>'}</details>`;
 }
 function svgChart(points,unit){
   const values=points.map(p=>p.value),min=Math.min(...values),max=Math.max(...values),span=Math.max(max-min,1);
@@ -679,9 +728,9 @@ function liveStep(name,detail='',raw=null,extra=null){
 }
 function liveBuildSteps(s,date){
  let raw=null;
- if(s.templateId==='rude_a'||s.templateId==='rude_b')raw=PeakRude.sample(date,s.templateId==='rude_a'?'A':'B',state.settings).raw_exercises;
+ if(s.templateId==='rude_a'||s.templateId==='rude_b')raw=PeakRude.sample(s.sourceDate||date,s.templateId==='rude_a'?'A':'B',state.settings).raw_exercises;
  else if(s.templateId==='rude_accessory')raw=PeakRude.spec.accessory.exercises;
- else if(s.templateId==='rude_taper')raw=PeakRude.sample(date,'A',state.settings).raw_exercises;
+ else if(s.templateId==='rude_taper')raw=PeakRude.sample(s.sourceDate||date,'A',state.settings).raw_exercises;
  if(raw&&raw.length){
   const steps=raw.map((ex,i)=>{
    const fromDisplay=s.steps?.[i];
@@ -1006,20 +1055,46 @@ function openMove(date,sid){
 }
 function exception(date){return state.exceptions[date]||(state.exceptions[date]={added:[],hidden:[]});}
 function editSave(originalDate,sid,data){
+  if(sid&&getLog(originalDate,sid)?.status==='done'){toast('Abgeschlossene Trainingsdaten bleiben geschützt. Für eine Datumsänderung bitte „Verschieben“ verwenden.');return;}
   const original=sid?getById(originalDate,sid):null;
   if(sid){const e=exception(originalDate);if(sid.startsWith('weekly-')){if(!e.hidden.includes(sid))e.hidden.push(sid);}else{e.added=e.added.filter(x=>x.id!==sid);} }
-  const target=exception(data.date);target.added.push({id:id(),templateId:original?.templateId||null,origin:'custom',title:data.title,type:data.type,time:data.time,duration:data.duration,description:data.description,steps:data.steps});
+  const target=exception(data.date);target.added.push({id:id(),templateId:original?.templateId||null,sourceDate:original?.sourceDate||originalDate,sourceSessionId:original?.sourceSessionId||sid||null,origin:'custom',title:data.title,type:data.type,time:data.time,duration:data.duration,description:data.description,steps:data.steps});
   selectedDate=data.date;calendarAnchor=data.date;view='calendar';modal='';updateState();toast('Einheit gespeichert.');
 }
 function moveSave(date,sid,target){
   const s=getById(date,sid);if(!s||target===date){toast('Bitte ein anderes Datum auswählen.');return;}
-  const data=clone(s);data.id=id();data.origin=s.origin==='coach'?'coach':'custom';
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(target)){toast('Ungültiges Datum.');return;}
+  const existingLog=getLog(date,sid);
+  if(existingLog?.status==='done'){
+   // Bereits protokolliertes Training MUSS bei Datumsänderungen vollständig mitwandern.
+   // V11 überschreibt hier ggf. den Log mit „moved“ – ausdrücklich verhindern.
+   const newId=id(),session={...clone(s),id:newId,date:target,sourceDate:s.sourceDate||date,sourceSessionId:sid,origin:'custom'};
+   const moved=clone(existingLog);
+   moved.actualDate=target;moved.movedFrom=date;
+   moved.snapshot={...clone(moved.snapshot||s),id:newId,date:target};
+   (state.logs[target]||={})[newId]=moved;
+   exception(target).added.push(session);
+   state.logs[date][sid]={status:'moved',to:target,title:s.title,snapshot:clone(s),movedLogId:newId};
+   selectedDate=target;calendarAnchor=target;view='calendar';modal='';updateState();
+   toast('Abgeschlossenes Training mit allen Sätzen und Messwerten verschoben.');return;
+  }
+  const isKey=['rude_a','rude_b','max_limit','finger_volume','max_transfer','board_volume'].includes(s.templateId);
+  if(isKey){
+   const gap=Math.max(2,Number(state.settings.recoveryDays)||2);
+   const collision=PeakRude.completed(state,plusDays(target,gap)).filter(x=>Math.abs(Math.round((parseDate(target)-parseDate(x.date))/86400000))<=gap);
+   if(collision.length){
+    const prior=collision.filter(x=>x.date<target).at(-1);
+    toast(prior?`Zu wenig Erholung. Nächste Schlüsseleinheit frühestens ${plusDays(prior.date,gap+1)}.`:'Die gewählte Einheit liegt zu nah an einer bereits absolvierten schweren Einheit.');return;
+   }
+  }
+  const data=clone(s);data.id=id();data.origin=s.origin==='coach'?'coach':'custom';data.sourceDate=s.sourceDate||date;data.sourceSessionId=sid;
   exception(target).added.push(data);
   (state.logs[date]||(state.logs[date]={}))[sid]={status:'moved',to:target,title:s.title,snapshot:clone(s)};
-  selectedDate=target;calendarAnchor=target;view='calendar';modal='';updateState();toast('Einheit verschoben.');
+  selectedDate=target;calendarAnchor=target;view='calendar';modal='';updateState();toast('Einheit verschoben; der folgende Mikrozyklus wird angepasst.');
 }
 function setSkip(date,sid){
   const s=getById(date,sid);if(!s)return;
+  if(getLog(date,sid)?.status==='done'){toast('Abgeschlossene Trainingswerte können nicht nachträglich als ausgefallen markiert werden.');return;}
   const old=getLog(date,sid);(state.logs[date]||(state.logs[date]={}))[sid]=old?.status==='skipped'?{status:'planned',title:s.title}:{status:'skipped',title:s.title};modal='';updateState();toast(old?.status==='skipped'?'Einheit wieder aktiviert.':'Einheit als ausgefallen markiert.');
 }
 function download(name,content,mime){
